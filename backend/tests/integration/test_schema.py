@@ -240,12 +240,22 @@ async def test_readyz_ok_with_database(client: httpx.AsyncClient) -> None:
 
 
 async def test_second_app_instance_exits_with_code_1(
-    client: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+    client: httpx.AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert (await client.get("/healthz")).status_code == 200
+    exit_codes: list[int] = []
+
+    def fake_exit(code: int) -> None:
+        exit_codes.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr("droutey.main.os._exit", fake_exit)
     second = create_app(make_settings())
     with caplog.at_level(logging.ERROR, logger="droutey.main"), pytest.raises(SystemExit) as exc_info:
         async with second.router.lifespan_context(second):
             pass
     assert exc_info.value.code == 1
+    assert exit_codes == [1]
     assert "another Droutey instance is running" in caplog.text

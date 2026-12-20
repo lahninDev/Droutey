@@ -7,8 +7,10 @@ There is deliberately no module-level ``app``: importing this module must not re
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import NoReturn
 
 import httpx
 from fastapi import APIRouter, FastAPI, Request, Response
@@ -56,6 +58,11 @@ async def readyz(request: Request, response: Response) -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _exit_duplicate_instance() -> NoReturn:
+    logger.error("another Droutey instance is running; refusing to start")
+    os._exit(1)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Startup order is fixed by docs/ARCHITECTURE.md §10. Each task adds its step in place:
@@ -74,8 +81,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             lock_connection = await acquire_instance_lock(engine)
         except InstanceLockError:
-            logger.error("another Droutey instance is running; refusing to start")
-            raise SystemExit(1) from None
+            _exit_duplicate_instance()
         app.state.lock_connection = lock_connection
         app.state.registry = ActiveRequestRegistry()
         yield
