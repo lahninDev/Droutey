@@ -5,16 +5,29 @@ Run with:  uvicorn droutey.main:create_app --factory --host 0.0.0.0 --port 8000 
 There is deliberately no module-level ``app``: importing this module must not require configuration.
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request, Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from droutey import __version__
 from droutey.config import Settings, get_settings
+from droutey.db import (
+    InstanceLockError,
+    acquire_instance_lock,
+    create_engine_from_settings,
+    session_factory,
+)
 from droutey.errors import install_error_handlers
 from droutey.logging import configure_logging
+from droutey.proxy.registry import ActiveRequestRegistry
+
+logger = logging.getLogger(__name__)
 
 health_router = APIRouter(tags=["health"])
 
@@ -26,8 +39,20 @@ async def healthz() -> dict[str, str]:
 
 
 @health_router.get("/readyz")
-async def readyz() -> dict[str, str]:
-    """Readiness. TODO(T-102): SELECT 1 against the database, 503 {"status": "unavailable"} on failure."""
+async def readyz(request: Request, response: Response) -> dict[str, str]:
+    """Readiness: SELECT 1 must succeed within 2 s (ARCHITECTURE §12)."""
+    engine = getattr(request.app.state, "engine", None)
+    if engine is None:
+        response.status_code = 503
+        return {"status": "unavailable"}
+    try:
+        async with asyncio.timeout(2):
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+    except Exception:
+        logger.warning("readiness check failed")
+        response.status_code = 503
+        return {"status": "unavailable"}
     return {"status": "ok"}
 
 
@@ -40,7 +65,24 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     #   4. shared HTTP client                          (T-304; an injected client is never closed here)
     #   5. usage recorder worker, maintenance task     (T-303)
     # Shutdown runs in reverse order.
-    yield
+    settings: Settings = app.state.settings
+    engine = create_engine_from_settings(settings)
+    app.state.engine = engine
+    app.state.session_factory = session_factory(engine)
+    lock_connection: AsyncConnection | None = None
+    try:
+        try:
+            lock_connection = await acquire_instance_lock(engine)
+        except InstanceLockError:
+            logger.error("another Droutey instance is running; refusing to start")
+            raise SystemExit(1) from None
+        app.state.lock_connection = lock_connection
+        app.state.registry = ActiveRequestRegistry()
+        yield
+    finally:
+        if lock_connection is not None:
+            await lock_connection.close()
+        await engine.dispose()
 
 
 def create_app(settings: Settings | None = None, *, http_client: httpx.AsyncClient | None = None) -> FastAPI:

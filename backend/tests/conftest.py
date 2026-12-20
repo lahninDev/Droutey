@@ -7,14 +7,27 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
+import droutey.models  # noqa: F401 - registers all tables on Base.metadata
 from droutey import clock
 from droutey.config import Settings, get_settings
+from droutey.db import Base
 from droutey.main import create_app
 
 # --- core (T-101) ---
@@ -84,3 +97,42 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> FrozenClock:
     monkeypatch.setattr(clock, "_utcnow_impl", lambda: fc.now)
     monkeypatch.setattr(clock, "_monotonic_impl", lambda: fc.mono)
     return fc
+
+
+# --- db (T-102) ---
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session")
+def _migrated_database() -> None:
+    """Build the schema once per test session with the real migrations."""
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    command.upgrade(config, "head")
+
+
+@pytest.fixture
+async def db_engine(_migrated_database: None) -> AsyncIterator[AsyncEngine]:
+    """A clean database per test: truncate everything, then re-seed router_settings."""
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+    async with engine.begin() as connection:
+        await connection.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
+        await connection.execute(
+            text(
+                "INSERT INTO router_settings (id, proxy_enabled, updated_at) "
+                "VALUES (1, true, CURRENT_TIMESTAMP)"
+            )
+        )
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session
