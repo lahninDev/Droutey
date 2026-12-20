@@ -1,11 +1,11 @@
 # Droutey developer commands. Run from the repository root.
-.PHONY: help fmt lint test-unit test gen-api check migration dev-db dev-db-down run
+.PHONY: help fmt lint test-unit test gen-api check migration update-templates dev-db dev-db-down run
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
 
 help:
-	@echo "fmt lint test-unit test gen-api check migration m=... dev-db dev-db-down run"
+	@echo "fmt lint test-unit test gen-api check migration update-templates m=... dev-db dev-db-down run"
 
 fmt:
 	$(BACKEND) uv run ruff format . && uv run ruff check --fix .
@@ -41,8 +41,11 @@ ifneq ($(HAS_FRONTEND),)
 endif
 
 migration:
-	@test -n "$(m)" || (echo 'usage: make migration m="short description"' && exit 1)
+	@test -n "$(m)" || (echo 'usage: make migration m="short description"'; exit 1)
 	$(BACKEND) uv run alembic revision --autogenerate -m "$(m)"
+
+update-templates:
+	$(BACKEND) uv run python ../scripts/update_model_templates.py && uv run ruff format src/droutey/services/templates.py
 
 dev-db:
 	docker compose -f docker-compose.dev.yml up -d --wait db

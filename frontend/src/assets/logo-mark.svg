@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Droutey">
+  <defs>
+    <linearGradient id="drt-drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14A394"/>
+      <stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+  </defs>
+  <circle cx="44" cy="24" r="14" fill="#E9A23B"/>
+  <path d="M28 4 C28 4 9 26 9 39.5 a19 19 0 0 0 38 0 C47 26 28 4 28 4 Z" fill="url(#drt-drop)"/>
+  <g fill="none" stroke="#FBF7F1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 21 V32"/>
+    <path d="M28 32 C28 38 19 39 19 46"/>
+    <path d="M28 32 V48"/>
+    <path d="M28 32 C28 38 37 39 37 46"/>
+  </g>
+  <g fill="#FBF7F1">
+    <circle cx="28" cy="19.5" r="3.4"/>
+    <circle cx="19" cy="47.5" r="2.8"/>
+    <circle cx="28" cy="49.5" r="2.8"/>
+    <circle cx="37" cy="47.5" r="2.8"/>
+  </g>
+</svg>

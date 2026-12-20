@@ -13,6 +13,8 @@ build/
 
 # Node
 node_modules/
+# also the symlink agent worktrees use
+node_modules
 frontend/dist/
 
 # Env / secrets
@@ -24,3 +26,9 @@ frontend/dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Agent worktrees
+.claude/worktrees/
+
+# QA toolkit output (contains throwaway QA keys)
+scripts/qa/**/keys.json

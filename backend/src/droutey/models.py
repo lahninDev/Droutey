@@ -220,7 +220,7 @@ class UsageCounter(Base):
     __tablename__ = "usage_counters"
 
     local_key_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("local_keys.id"), primary_key=True
+        UUID(as_uuid=True), ForeignKey("local_keys.id", ondelete="CASCADE"), primary_key=True
     )
     period: Mapped[UsagePeriod] = mapped_column(
         _enum_column(UsagePeriod, name="period", length=8), primary_key=True
@@ -250,7 +250,7 @@ class RequestLog(Base):
         DateTime(timezone=True), nullable=False, default=clock.utcnow
     )
     local_key_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("local_keys.id"), nullable=True
+        UUID(as_uuid=True), ForeignKey("local_keys.id", ondelete="SET NULL"), nullable=True
     )
     provider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("providers.id"), nullable=True
@@ -305,3 +305,20 @@ class AuditEvent(Base):
     )
 
     __table_args__ = (Index("ix_audit_events_at", at.desc()),)
+
+
+class TemplateCatalog(Base):
+    """Cached provider/model template catalog refreshed from OpenCode's models.dev."""
+
+    __tablename__ = "template_catalog"
+    __table_args__ = (CheckConstraint("id = 1", name="id_is_one"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    source: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    snapshot_date: Mapped[str] = mapped_column(String(16), nullable=False)
+    stale_notice: Mapped[str] = mapped_column(Text, nullable=False)
+    providers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=clock.utcnow
+    )

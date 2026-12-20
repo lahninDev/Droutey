@@ -46,6 +46,7 @@ async def test_schema_has_all_tables(db_session: AsyncSession) -> None:
         "usage_counters",
         "request_logs",
         "audit_events",
+        "template_catalog",
     } <= tables
 
 

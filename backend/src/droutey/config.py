@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     # Operations
     log_retention_days: int = Field(default=30, gt=0)
+    # Revoked keys are deleted this many days after revocation (0 = keep forever). ADR-030.
+    revoked_key_retention_days: int = Field(default=30, ge=0)
     log_level: LogLevel = "INFO"
     public_base_url: str | None = None
     enable_api_docs: bool = False
