@@ -11,6 +11,7 @@ SAMPLES = [
     "sk-proj-abcdefghijklmnop",
     "sk-ant-api03-abcdefghijklmnop",
     "Bearer abc.def-ghi_jkl",
+    "Bearer tok:en%with$chars",
 ]
 
 
@@ -23,7 +24,8 @@ def test_redact_patterns(secret: str) -> None:
 
 def test_short_prefix_not_redacted() -> None:
     # A 12-char display prefix like "drt_8kQ2xYz1" is fine to log.
-    assert redact("key drt_8kQ2") == "key drt_8kQ2"
+    assert redact("key drt_8kQ2xYz1") == "key drt_8kQ2xYz1"
+    assert redact("key drt_" + "A" * 16) == "key [REDACTED]"
 
 
 def _record(msg: str, *args: object, **extra: object) -> logging.LogRecord:
@@ -61,6 +63,32 @@ def test_redacting_filter_rewrites_record() -> None:
     record = _record("token %s", LOCAL_KEY)
     assert RedactingFilter().filter(record) is True
     assert record.getMessage() == f"token {REDACTED}"
+
+
+def test_json_formatter_redacts_nested_extras() -> None:
+    record = _record("request", data={"headers": [{"value": f"Bearer {LOCAL_KEY}"}]})
+    line = JsonFormatter().format(record)
+    assert LOCAL_KEY not in line
+    assert json.loads(line)["data"] == {"headers": [{"value": REDACTED}]}
+
+
+def test_redacting_filter_redacts_extras_and_exception() -> None:
+    try:
+        raise ValueError(f"bad key {LOCAL_KEY}")
+    except ValueError:
+        import sys
+
+        record = _record("failed", payload={"key": LOCAL_KEY}, exc_info=sys.exc_info())
+    assert RedactingFilter().filter(record) is True
+    assert record.payload == {"key": REDACTED}  # type: ignore[attr-defined]
+    assert LOCAL_KEY not in (record.exc_text or "")
+
+
+def test_configure_logging_redacts_other_root_handlers(caplog: pytest.LogCaptureFixture) -> None:
+    configure_logging("INFO")
+    logging.getLogger("droutey.test").info("header %s", f"Bearer {LOCAL_KEY}")
+    assert LOCAL_KEY not in caplog.text
+    assert REDACTED in caplog.text
 
 
 def test_configure_logging_is_idempotent_and_quiets_httpx() -> None:

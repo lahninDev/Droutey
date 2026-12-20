@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Final
 
@@ -14,8 +15,8 @@ REDACTED: Final = "[REDACTED]"
 
 # Order matters: "Bearer <token>" must be redacted as a whole before the token patterns run.
 _SECRET_PATTERNS: Final = (
-    re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
-    re.compile(r"drt_[A-Za-z0-9_-]{8,}"),
+    re.compile(r"Bearer\s+\S+", re.IGNORECASE),
+    re.compile(r"drt_[A-Za-z0-9_-]{16,}"),
     re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}"),
     re.compile(r"sk-[A-Za-z0-9_-]{8,}"),
 )
@@ -35,8 +36,20 @@ def redact(text: str) -> str:
     return text
 
 
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, Mapping):
+        return {
+            redact(key) if isinstance(key, str) else key: _redact_value(item) for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_redact_value(item) for item in value]
+    return value
+
+
 class RedactingFilter(logging.Filter):
-    """Redacts the formatted message of every record passing through the handler it is attached to."""
+    """Redacts the formatted message, extras and traceback of every record passing through it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
@@ -44,6 +57,16 @@ class RedactingFilter(logging.Filter):
         if redacted != message:
             record.msg = redacted
             record.args = None
+        if record.exc_info:
+            record.exc_text = redact(record.exc_text or logging.Formatter().formatException(record.exc_info))
+        elif record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
+        for key, value in list(vars(record).items()):
+            if key in _STANDARD_ATTRS or key.startswith("_"):
+                continue
+            setattr(record, key, _redact_value(value))
         return True
 
 
@@ -60,7 +83,7 @@ class JsonFormatter(logging.Formatter):
         for key, value in vars(record).items():
             if key in _STANDARD_ATTRS or key.startswith("_"):
                 continue
-            payload[key] = redact(value) if isinstance(value, str) else value
+            payload[key] = _redact_value(value)
         if record.exc_info:
             payload["exc"] = redact(self.formatException(record.exc_info))
         return json.dumps(payload, default=lambda v: redact(str(v)), ensure_ascii=False)
@@ -78,8 +101,10 @@ def configure_logging(level: str = "INFO") -> None:
             root.removeHandler(handler)
     handler = _DrouteyHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
-    handler.addFilter(RedactingFilter())
     root.addHandler(handler)
+    for root_handler in root.handlers:
+        root_handler.filters[:] = [f for f in root_handler.filters if not isinstance(f, RedactingFilter)]
+        root_handler.addFilter(RedactingFilter())
     root.setLevel(level)
 
     for name in _QUIET_LOGGERS:
