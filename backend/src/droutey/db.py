@@ -26,6 +26,10 @@ NAMING_CONVENTION: Final = {
 }
 
 INSTANCE_LOCK_KEY: Final = 7230001
+# One process (ADR-002): 30 connections cover bursts; PostgreSQL defaults to max_connections=100.
+DB_POOL_SIZE: Final = 10
+DB_POOL_OVERFLOW: Final = 20
+DB_POOL_TIMEOUT_SECONDS: Final = 10
 
 
 class Base(DeclarativeBase):
@@ -37,9 +41,13 @@ class InstanceLockError(RuntimeError):
 
 
 def create_engine_from_settings(settings: Settings) -> AsyncEngine:
+    # No pool_pre_ping (ADR-032): it cost a round trip per checkout. A connection broken by a database
+    # restart fails its next statement, which fails closed (service_unavailable) and invalidates the pool.
     return create_async_engine(
         settings.database_url.get_secret_value(),
-        pool_pre_ping=True,
+        pool_size=DB_POOL_SIZE,
+        max_overflow=DB_POOL_OVERFLOW,
+        pool_timeout=DB_POOL_TIMEOUT_SECONDS,
     )
 
 

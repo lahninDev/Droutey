@@ -238,6 +238,11 @@ async def test_create_with_unknown_provider_returns_404(
         ({"monthly_cost_limit": "-1"}, "validation_error"),
         ({"daily_cost_limit": "1.1234567"}, "validation_error"),
         ({"max_request_seconds": 0}, "validation_error"),
+        # Limit columns are INTEGER (int32); a value above int32 max must be a clean 422, not a 500.
+        ({"rpm_limit": 2147483648}, "validation_error"),
+        ({"max_concurrency": 2147483648}, "validation_error"),
+        ({"daily_request_limit": 2147483648}, "validation_error"),
+        ({"max_request_seconds": 2147483648}, "validation_error"),
         ({"expires_at": "2026-01-15T11:59:59Z"}, "validation_error"),
         ({"expires_at": "2026-01-15T12:00:00Z"}, "validation_error"),
         ({"expires_at": "2026-01-16T12:00:00"}, "validation_error"),

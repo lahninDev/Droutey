@@ -1,5 +1,5 @@
 import { Group, Paper, Stack, Text, UnstyledButton } from "@mantine/core";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 import { formatRelativeTime } from "../keys/keyHelpers";
 import { LiveDot } from "../LiveDot";
@@ -13,6 +13,8 @@ interface KeyNodeProps {
   /** Right-hand slot, e.g. the enable switch (T-704). */
   actions?: ReactNode;
   nodeRef?: (element: HTMLDivElement | null) => void;
+  /** Changes whenever something not in `item` affects rendering (switch pending state, minute tick). */
+  version?: string;
 }
 
 const DOT_COLOR: Record<string, string> = {
@@ -102,3 +104,17 @@ export function KeyNode({ item, onOpen, actions, nodeRef }: KeyNodeProps) {
     </Paper>
   );
 }
+
+/**
+ * KeyNode that re-renders only when what it shows changes (T-904): the poll replaces `item` objects every
+ * 2 s, but TanStack Query keeps the key object itself when its data is unchanged.
+ */
+export const MemoKeyNode = memo(
+  KeyNode,
+  (a, b) =>
+    a.item.key === b.item.key &&
+    a.item.status === b.item.status &&
+    a.item.live === b.item.live &&
+    a.version === b.version &&
+    (a.onOpen === undefined) === (b.onOpen === undefined),
+);

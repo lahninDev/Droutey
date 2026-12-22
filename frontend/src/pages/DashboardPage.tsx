@@ -1,5 +1,6 @@
 import { Alert, Badge, Button, Group, Menu, SimpleGrid, Skeleton, Stack, Table, Text } from "@mantine/core";
 import { IconActivity, IconCoin, IconGauge, IconInbox, IconKey, IconListDetails, IconPlus, IconRadar2, IconServer2, IconStack2, IconTargetArrow } from "@tabler/icons-react";
+import { memo, useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -189,6 +190,9 @@ function SpendAndLimits({ day, month, requestLimits, loading, error }: {
   );
 }
 
+/** Rows shown on the dashboard; every in-flight request is on the Traffic Flow map (T-904). */
+const ACTIVE_ROWS = 20;
+
 function ActiveRequests({ requests, loading, error }: {
   requests: ActiveRequestOut[] | undefined;
   loading: boolean;
@@ -214,7 +218,7 @@ function ActiveRequests({ requests, loading, error }: {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {requests.map((request) => (
+            {requests.slice(0, ACTIVE_ROWS).map((request) => (
               <Table.Tr key={request.request_id}>
                 <Table.Td>{request.key_name ?? request.key_id}</Table.Td>
                 <Table.Td>
@@ -232,6 +236,11 @@ function ActiveRequests({ requests, loading, error }: {
             ))}
           </Table.Tbody>
         </Table>
+        {requests.length > ACTIVE_ROWS && (
+          <Text size="sm" c="dimmed" px="lg" pt="xs">
+            and {(requests.length - ACTIVE_ROWS).toLocaleString()} more in flight (all are on the Traffic Flow map)
+          </Text>
+        )}
       </Table.ScrollContainer>
     );
   }
@@ -242,6 +251,11 @@ function ActiveRequests({ requests, loading, error }: {
   );
 }
 
+// The page re-renders on every 2 s active-request poll; these sections own their data and skip it (T-904).
+const MemoTrafficFlow = memo(TrafficFlow);
+const MemoSpendAndLimits = memo(SpendAndLimits);
+const MemoRequestTable = memo(RequestTable);
+
 export function DashboardPage() {
   const timeseriesQuery = useUsageTimeseriesQuery("24h");
   const daySummaryQuery = useUsageSummaryQuery("day");
@@ -250,7 +264,10 @@ export function DashboardPage() {
   const recentRequestsQuery = useRequestsQuery({ limit: RECENT_LIMIT }, { refetchInterval: 5000 });
   const keysQuery = useKeysQuery();
   // The usage summary carries cost limits only; daily request limits come from the keys themselves.
-  const requestLimits = new Map((keysQuery.data ?? []).map((key) => [key.id, key.daily_request_limit ?? null]));
+  const requestLimits = useMemo(
+    () => new Map((keysQuery.data ?? []).map((key) => [key.id, key.daily_request_limit ?? null])),
+    [keysQuery.data],
+  );
 
   const series = timeseriesQuery.data;
   const current = series === undefined ? undefined : sumPoints(series.points);
@@ -260,12 +277,15 @@ export function DashboardPage() {
   const rate = current === undefined ? null : successRate(current);
   const previousRate = previous === undefined ? null : successRate(previous);
   const activeCount = activeRequestsQuery.data?.length;
-  const recentRequests = recentRequestsQuery.data?.pages[0]?.items.slice(0, RECENT_LIMIT) ?? [];
+  const recentRequests = useMemo(
+    () => recentRequestsQuery.data?.pages[0]?.items.slice(0, RECENT_LIMIT) ?? [],
+    [recentRequestsQuery.data],
+  );
 
   return (
     <Stack gap="lg">
       <PageHeader title="Dashboard" description="Last 24 hours across all keys and providers." />
-      <TrafficFlow />
+      <MemoTrafficFlow />
       {timeseriesQuery.isError && (
         <Alert color="ember" title="Usage">
           {errorMessage(timeseriesQuery.error)}
@@ -341,7 +361,7 @@ export function DashboardPage() {
         />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }} style={{ alignItems: "start" }}>
-        <SpendAndLimits
+        <MemoSpendAndLimits
           day={daySummaryQuery.data}
           month={monthSummaryQuery.data}
           requestLimits={requestLimits}
@@ -371,7 +391,7 @@ export function DashboardPage() {
             {errorMessage(recentRequestsQuery.error)}
           </Alert>
         ) : (
-          <RequestTable requests={recentRequests} compact emptyText="No requests yet." />
+          <MemoRequestTable requests={recentRequests} compact emptyText="No requests yet." />
         )}
       </SectionCard>
     </Stack>

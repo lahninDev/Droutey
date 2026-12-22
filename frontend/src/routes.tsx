@@ -1,14 +1,10 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
-import { ActivityPage } from "./pages/ActivityPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { KeyDetailPage } from "./pages/KeyDetailPage";
-import { KeysPage } from "./pages/KeysPage";
 import { LoginPage } from "./pages/LoginPage";
-import { ProviderDetailPage } from "./pages/ProviderDetailPage";
-import { ProvidersPage } from "./pages/ProvidersPage";
-import { SettingsPage } from "./pages/SettingsPage";
+
+// Pages other than the dashboard and login load on first visit (T-904), keeping the initial bundle smaller.
 
 export const router = createBrowserRouter([
   {
@@ -20,12 +16,15 @@ export const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { index: true, element: <DashboardPage /> },
-      { path: "providers", element: <ProvidersPage /> },
-      { path: "providers/:id", element: <ProviderDetailPage /> },
-      { path: "keys", element: <KeysPage /> },
-      { path: "keys/:id", element: <KeyDetailPage /> },
-      { path: "activity", element: <ActivityPage /> },
-      { path: "settings", element: <SettingsPage /> },
+      { path: "providers", lazy: async () => ({ Component: (await import("./pages/ProvidersPage")).ProvidersPage }) },
+      {
+        path: "providers/:id",
+        lazy: async () => ({ Component: (await import("./pages/ProviderDetailPage")).ProviderDetailPage }),
+      },
+      { path: "keys", lazy: async () => ({ Component: (await import("./pages/KeysPage")).KeysPage }) },
+      { path: "keys/:id", lazy: async () => ({ Component: (await import("./pages/KeyDetailPage")).KeyDetailPage }) },
+      { path: "activity", lazy: async () => ({ Component: (await import("./pages/ActivityPage")).ActivityPage }) },
+      { path: "settings", lazy: async () => ({ Component: (await import("./pages/SettingsPage")).SettingsPage }) },
     ],
   },
   // Dev-only component gallery (UI_REDESIGN §6); the dynamic import is dropped from production builds.

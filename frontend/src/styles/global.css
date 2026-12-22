@@ -103,6 +103,20 @@ table,
   }
 }
 
+/* Traffic Flow pulses (FlowPulse): positioned by a transform-only Web Animation. */
+.dr-flow-pulse {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--dr-flow);
+  pointer-events: none;
+  z-index: 1;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

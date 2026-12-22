@@ -5,7 +5,9 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN npm run build \
+    && find dist -type f \( -name "*.js" -o -name "*.css" -o -name "*.html" -o -name "*.svg" -o -name "*.json" \) -size +1k \
+       -exec gzip -9 -k {} \;
 
 FROM python:3.12-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.11.17 /uv /uvx /usr/local/bin/
@@ -39,4 +41,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
 
 ENTRYPOINT ["/usr/local/bin/droutey-entrypoint"]
-CMD ["uvicorn", "droutey.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers"]
+# Streams still open 10 s after SIGTERM are cut (and recorded as aborted) so the usage drain (≤ 5 s) finishes
+# within the compose stop_grace_period (20 s) instead of being SIGKILLed mid-stream.
+CMD ["uvicorn", "droutey.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers", "--timeout-graceful-shutdown", "10"]

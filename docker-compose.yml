@@ -20,6 +20,8 @@ services:
 
   droutey:
     build: .
+    # Graceful shutdown: up to 10 s for open streams, then the ≤ 5 s usage drain (Dockerfile CMD).
+    stop_grace_period: 20s
     depends_on:
       db:
         condition: service_healthy

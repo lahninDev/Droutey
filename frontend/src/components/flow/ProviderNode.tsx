@@ -1,5 +1,5 @@
 import { Badge, Group, Paper, Stack, Text, UnstyledButton } from "@mantine/core";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 import { LimitBar } from "../LimitBar";
 import { MoneyText } from "../MoneyText";
@@ -20,6 +20,8 @@ interface ProviderNodeProps {
   /** Extra controls under the stats, e.g. "Show keys" when collapsed. */
   footer?: ReactNode;
   nodeRef?: (element: HTMLDivElement | null) => void;
+  /** Changes whenever something outside `cluster`/`spend` affects rendering (pending, collapsed). */
+  version?: string;
 }
 
 /** An upstream provider in the Traffic Flow map (docs/TRAFFIC_FLOW.md §4). Never shows the credential. */
@@ -87,3 +89,17 @@ export function ProviderNode({ cluster, spend, onOpen, actions, footer, nodeRef 
     </Paper>
   );
 }
+
+/** ProviderNode that skips re-rendering when the poll changed nothing it shows (T-904). */
+export const MemoProviderNode = memo(
+  ProviderNode,
+  (a, b) =>
+    a.cluster.provider === b.cluster.provider &&
+    a.cluster.live === b.cluster.live &&
+    a.cluster.keyCount === b.cluster.keyCount &&
+    a.cluster.hiddenCount === b.cluster.hiddenCount &&
+    a.spend.today === b.spend.today &&
+    a.spend.month === b.spend.month &&
+    a.version === b.version &&
+    (a.onOpen === undefined) === (b.onOpen === undefined),
+);

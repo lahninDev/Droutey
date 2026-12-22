@@ -1,6 +1,7 @@
 """The single proxy route: authn/authz, limits, registry, forwarding and usage (ARCHITECTURE §4, §7)."""
 
 import fnmatch
+import functools
 import json
 import logging
 import uuid
@@ -20,7 +21,7 @@ from droutey.models import ProviderKind as ModelProviderKind
 from droutey.providers.base import ProviderAdapter, ProviderKind
 from droutey.providers.registry import get_adapter
 from droutey.proxy.accounting import Outcome, UsageRecorder
-from droutey.proxy.authz import AuthContext, authorize, extract_key, load_auth_row
+from droutey.proxy.authz import AuthContext, ProviderRow, authorize, extract_key, load_auth_row
 from droutey.proxy.body import read_limited_body
 from droutey.proxy.forwarder import (
     ManagedStreamingResponse,
@@ -42,14 +43,16 @@ router = APIRouter(tags=["proxy"])
 def _parse_json_object(raw: bytes) -> dict[str, Any]:
     try:
         parsed = json.loads(raw)
-    except (ValueError, TypeError):
+    # RecursionError: deeply nested JSON (CPython's decoder recurses); treat as a malformed body (400),
+    # not an unhandled 500. ValueError covers JSONDecodeError and bad UTF-8; TypeError covers non-bytes.
+    except (ValueError, TypeError, RecursionError):
         raise DrouteyError(ErrorCode.INVALID_REQUEST, "Request body must be a JSON object.") from None
     if not isinstance(parsed, dict):
         raise DrouteyError(ErrorCode.INVALID_REQUEST, "Request body must be a JSON object.")
     return parsed
 
 
-def _provider_kind(provider: Provider) -> ProviderKind:
+def _provider_kind(provider: ProviderRow | Provider) -> ProviderKind:
     kind = provider.kind
     value = kind.value if isinstance(kind, ModelProviderKind) else str(kind)
     if value == "openai":
@@ -70,6 +73,12 @@ def _outcome_for_error_code(code: ErrorCode) -> Outcome:
     if code in (ErrorCode.INTERNAL_ERROR, ErrorCode.SERVICE_UNAVAILABLE):
         return Outcome.INTERNAL_ERROR
     return Outcome.REJECTED
+
+
+@functools.lru_cache(maxsize=1)
+def _cipher(encryption_key: str) -> CredentialCipher:
+    """Reuse the Fernet object; credentials are still decrypted per request and never cached."""
+    return CredentialCipher(encryption_key)
 
 
 def _is_model_allowed(patterns: tuple[str, ...], model: str) -> bool:
@@ -128,7 +137,7 @@ async def proxy(path: str, request: Request) -> Response:
                 if isinstance(raw_model, str) and raw_model:
                     scope.model = raw_model
                 ctx = authorize(row, method, full_path, body, adapter, clock.utcnow())
-                cipher = CredentialCipher(settings.encryption_key.get_secret_value())
+                cipher = _cipher(settings.encryption_key.get_secret_value())
                 try:
                     credential = cipher.decrypt(row.provider.credential_ciphertext)
                 except CredentialDecryptionError:
@@ -136,7 +145,10 @@ async def proxy(path: str, request: Request) -> Response:
                     raise DrouteyError(ErrorCode.INTERNAL_ERROR, "Internal error.") from None
                 ctx = replace(ctx, credential=credential)
                 scope.apply_context(ctx)
-                await check_budgets(session, ctx, clock.utcnow())
+                await check_budgets(session, ctx, clock.utcnow(), pending=recorder.pending)
+                # No await between the budget check and this reservation (ADR-032).
+                if ctx.endpoint.billable:
+                    recorder.pending.reserve(request_id, ctx.key_id, ctx.provider_id, scope.started_at)
 
             if adapter is None or ctx is None:
                 raise DrouteyError(ErrorCode.INTERNAL_ERROR, "Internal error.")

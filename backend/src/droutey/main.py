@@ -6,11 +6,13 @@ There is deliberately no module-level ``app``: importing this module must not re
 """
 
 import asyncio
+import http.cookiejar
 import logging
 import os
+import resource
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from typing import NoReturn
+from typing import Final, NoReturn
 
 import httpx
 from fastapi import APIRouter, FastAPI, Request, Response
@@ -42,29 +44,117 @@ from droutey.proxy.accounting import UsageRecorder
 from droutey.proxy.limits import ConcurrencyLimiter, RateLimiter  # T-302
 from droutey.proxy.registry import ActiveRequestRegistry
 from droutey.proxy.routes import router as proxy_router  # T-304
+from droutey.proxy.upstream_transport import UpstreamTransport
 from droutey.services.auth import LoginThrottle, bootstrap_password_from_env
 from droutey.services.maintenance import maintenance_loop
 
 logger = logging.getLogger(__name__)
 
+# No ceiling below what one process can serve; idle connections are reused (TLS handshakes are costly).
+OPEN_FILE_TARGET: Final = 65_536
+UPSTREAM_LIMITS: Final = httpx.Limits(
+    max_connections=2000, max_keepalive_connections=2000, keepalive_expiry=60.0
+)
+
+
+def raise_open_file_limit(target: int = OPEN_FILE_TARGET) -> None:
+    """Raise the soft RLIMIT_NOFILE towards the hard limit (Docker's default soft limit is 1024).
+
+    Each proxied stream holds two sockets (agent + upstream), so 1024 caps a process near 500 streams.
+    """
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        wanted = target if hard == resource.RLIM_INFINITY else min(target, hard)
+        if soft != resource.RLIM_INFINITY and soft < wanted:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+    except (ValueError, OSError):
+        logger.warning("could not raise the open file limit")
+
+
+def build_upstream_client(settings: Settings) -> httpx.AsyncClient:
+    """The shared upstream client (ADR-032): aiohttp-backed httpx transport.
+
+    The transport never follows redirects, keeps no cookies (``DummyCookieJar``), verifies TLS and
+    forwards bodies undecoded; ``trust_env=False`` ignores ``HTTP(S)_PROXY``/``.netrc``.
+    """
+    client = httpx.AsyncClient(
+        timeout=httpx.Timeout(
+            connect=settings.upstream_connect_timeout,
+            read=settings.upstream_read_timeout,
+            write=60.0,
+            pool=10.0,
+        ),
+        transport=UpstreamTransport(limits=UPSTREAM_LIMITS),
+        follow_redirects=False,
+        trust_env=False,
+    )
+    # httpx keeps its own cookie jar per client: refuse every cookie so nothing an upstream sets is
+    # stored or ever sent with another key's request.
+    client.cookies.jar.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+    return client
+
+
 _SPA_EXCLUDED_SEGMENTS = frozenset({"api", "v1", "healthz", "readyz"})
 
 
+_IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+
+
+def _accepts_gzip(scope: Scope) -> bool:
+    for name, value in scope.get("headers", []):
+        if name != b"accept-encoding":
+            continue
+        for part in value.decode("latin-1").lower().split(","):
+            token, _, params = part.strip().partition(";")
+            if token.strip() in ("gzip", "*"):
+                quality = params.strip()
+                return not (quality.startswith("q=") and quality[2:].strip() in ("0", "0.0", "0.00", "0.000"))
+    return False
+
+
 class _SPAStaticFiles(StaticFiles):
-    """Serve built assets, falling back to index.html for client-side routes (ARCHITECTURE §11.2)."""
+    """Serve built assets, falling back to index.html for client-side routes (ARCHITECTURE §11.2).
+
+    Static files only (never ``/v1`` or ``/api``): a precompressed ``<file>.gz`` written at build time is
+    served when the client accepts gzip; content-hashed ``assets/`` are cacheable for a year, everything
+    else (index.html) must be revalidated.
+    """
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         first_segment = path.lstrip("/").split("/", 1)[0]
         if first_segment in _SPA_EXCLUDED_SEGMENTS:
             raise HTTPException(status_code=404)
-        if scope["method"] in ("GET", "HEAD"):
-            try:
-                return await super().get_response(path, scope)
-            except HTTPException as exc:
-                if exc.status_code != 404:
-                    raise
-                return await super().get_response("index.html", scope)
-        return await super().get_response(path, scope)
+        if scope["method"] not in ("GET", "HEAD"):
+            return await super().get_response(path, scope)
+        served = path
+        try:
+            response = await self._maybe_gzip(path, scope)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            served = "index.html"
+            response = await self._maybe_gzip(served, scope)
+        is_asset = served.lstrip("/").startswith("assets/")
+        response.headers["cache-control"] = _IMMUTABLE_CACHE if is_asset else "no-cache"
+        return response
+
+    async def _maybe_gzip(self, path: str, scope: Scope) -> Response:
+        original = await super().get_response(path, scope)
+        if original.status_code != 200 or not _accepts_gzip(scope) or path.endswith(".gz"):
+            if original.status_code == 200:
+                original.headers.setdefault("vary", "Accept-Encoding")
+            return original
+        try:
+            compressed = await super().get_response(path + ".gz", scope)
+        except HTTPException:
+            original.headers.setdefault("vary", "Accept-Encoding")
+            return original
+        if compressed.status_code != 200:
+            return original
+        compressed.headers["content-type"] = original.headers.get("content-type", "application/octet-stream")
+        compressed.headers["content-encoding"] = "gzip"
+        compressed.headers["vary"] = "Accept-Encoding"
+        return compressed
 
 
 health_router = APIRouter(tags=["health"])
@@ -138,16 +228,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # --- end T-302 ---
         # --- T-304: shared upstream HTTP client (startup) ---
         if app.state.http_client is None:
-            owned_http_client = httpx.AsyncClient(
-                timeout=httpx.Timeout(
-                    connect=settings.upstream_connect_timeout,
-                    read=settings.upstream_read_timeout,
-                    write=60.0,
-                    pool=10.0,
-                ),
-                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
-                follow_redirects=False,
-            )
+            raise_open_file_limit()
+            owned_http_client = build_upstream_client(settings)
             app.state.http_client = owned_http_client
         # --- end T-304 ---
         # --- T-303: usage recorder and maintenance task (startup) ---

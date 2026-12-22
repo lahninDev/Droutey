@@ -1,7 +1,7 @@
 import { Alert, Button, Group, Skeleton, Stack, Switch, VisuallyHidden } from "@mantine/core";
 import { useLocalStorage, useMediaQuery } from "@mantine/hooks";
 import { IconRoute } from "@tabler/icons-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { useActiveRequestsQuery, useKeysQuery, useProvidersQuery, useUsageSummaryQuery } from "../../api/queries";
@@ -36,6 +36,13 @@ export function TrafficFlow({ overlay }: TrafficFlowProps) {
 
   const keyEnabled = useKeyEnabled();
   const providerEnabled = useProviderEnabled();
+  // Memoized nodes re-render when a switch's pending state changes and once a minute ("last used" labels).
+  const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinute(Math.floor(Date.now() / 60_000)), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const nodeVersion = `${keyEnabled.pending}|${providerEnabled.pending}|${minute}`;
   const providersQuery = useProvidersQuery();
   const keysQuery = useKeysQuery({ include_revoked: showRevoked });
   const activeQuery = useActiveRequestsQuery();
@@ -183,6 +190,7 @@ export function TrafficFlow({ overlay }: TrafficFlowProps) {
             onToggleCollapsed={() => toggleCollapsed(cluster.provider.id)}
             onExpandMore={() => setExpanded((current) => new Set([...current, cluster.provider.id]))}
             stacked={stacked}
+            version={nodeVersion}
             {...handlers}
           />
         ))}

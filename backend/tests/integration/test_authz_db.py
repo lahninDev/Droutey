@@ -86,6 +86,9 @@ async def test_load_auth_row_joins_key_provider_and_router(
     assert key.key_hash not in row_repr
     assert provider.credential_ciphertext not in row_repr
     assert secret not in row_repr
+    for part in (repr(row.key), repr(row.provider)):
+        assert provider.credential_ciphertext not in part
+        assert key.key_hash not in part
 
     unknown = await load_auth_row(db_session, hash_secret(generate_local_key()))
     assert unknown is None

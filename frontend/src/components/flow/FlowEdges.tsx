@@ -2,6 +2,7 @@ import { useReducedMotion } from "@mantine/hooks";
 
 import type { components } from "../../api/schema";
 import type { EntityStatus } from "../ui-helpers";
+import { FlowPulse } from "./FlowPulse";
 import { LiveChip } from "./LiveChip";
 
 export type ActiveRequest = components["schemas"]["ActiveRequestOut"];
@@ -31,7 +32,7 @@ const PULSE_STAGGER = [0, 0.53, 1.07];
 
 /**
  * Decorative edge layer between key nodes and their provider (aria-hidden; all information is in node text).
- * Live edges also get pulses (SVG animateMotion, omitted under reduced motion) and an HTML count chip.
+ * Live edges also get pulses (FlowPulse, compositor-animated, omitted under reduced motion) and an HTML count chip.
  */
 export function FlowEdges({
   edges,
@@ -77,25 +78,13 @@ export function FlowEdges({
             />
           );
         })}
-        {!reducedMotion &&
-          liveEdges.flatMap((edge) =>
-            Array.from({ length: Math.min(edge.live, MAX_PULSES) }, (_, i) => (
-              <circle
-                key={`${edge.keyId}-${i}`}
-                r={4}
-                fill="var(--dr-flow)"
-                data-pulse=""
-              >
-                <animateMotion
-                  dur="1.6s"
-                  begin={`${PULSE_STAGGER[i]}s`}
-                  repeatCount="indefinite"
-                  path={edge.d}
-                />
-              </circle>
-            )),
-          )}
       </svg>
+      {!reducedMotion &&
+        liveEdges.flatMap((edge) =>
+          Array.from({ length: Math.min(edge.live, MAX_PULSES) }, (_, i) => (
+            <FlowPulse key={`${edge.keyId}-${i}`} d={edge.d} delaySeconds={PULSE_STAGGER[i] ?? 0} />
+          )),
+        )}
       {liveEdges.map((edge) => (
         <LiveChip
           key={edge.keyId}

@@ -967,3 +967,31 @@ async def test_openai_model_list_filtering_and_query_forwarded(proxy_env: ProxyE
     assert log.provider_id == provider.id
     assert log.upstream_status == 200
     assert await _counters(proxy_env.db_session) == []
+
+
+async def test_overlong_model_is_bounded_so_the_request_is_still_logged(
+    proxy_env: ProxyEnv,
+) -> None:
+    """A client-supplied model longer than request_logs.model (VARCHAR 128) must not silently drop
+    the usage record: it is forwarded, served, and logged with the model truncated to 128 chars."""
+    _provider, _key, secret = await _setup(
+        proxy_env.db_session,
+        proxy_env.settings,
+        key_overrides={"allowed_models": ["gpt-4o*"]},
+    )
+    await proxy_env.db_session.commit()
+    proxy_env.upstream.body = _fixture("openai", "non_stream.json")
+    proxy_env.upstream.headers = {"content-type": "application/json"}
+
+    long_model = "gpt-4o-" + "a" * 200  # 207 chars, > 128
+    response = await proxy_env.client.post(
+        "/v1/chat/completions",
+        json={"model": long_model, "messages": [{"role": "user", "content": "hi"}]},
+        headers=_auth_headers(secret),
+    )
+
+    assert response.status_code == 200  # forwarded and served
+    log = await _wait_for_log(proxy_env.db_session, response.headers["x-droutey-request-id"])
+    assert log.outcome == Outcome.SUCCESS.value
+    assert log.model == long_model[:128]
+    assert len(log.model or "") == 128

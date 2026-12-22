@@ -10,7 +10,7 @@ import fnmatch
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, Protocol
@@ -103,11 +103,47 @@ class AuthContext:
 
 
 @dataclass(frozen=True, slots=True)
+class KeyRow:
+    """The local-key columns authorization needs (plain values, no ORM identity map; T-902)."""
+
+    id: uuid.UUID
+    provider_id: uuid.UUID
+    name: str
+    status: KeyStatus
+    allowed_models: list[str]
+    rpm_limit: int | None
+    max_concurrency: int | None
+    daily_request_limit: int | None
+    daily_cost_limit: Decimal | None
+    monthly_cost_limit: Decimal | None
+    max_request_seconds: int | None
+    expires_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderRow:
+    """The provider columns authorization and forwarding need. The ciphertext never appears in repr."""
+
+    id: uuid.UUID
+    name: str
+    kind: ModelProviderKind | str
+    base_url: str
+    enabled: bool
+    daily_cost_limit: Decimal | None
+    monthly_cost_limit: Decimal | None
+    credential_ciphertext: str = field(repr=False)
+
+
+_KEY_COLUMNS: Final = tuple(f.name for f in fields(KeyRow))
+_PROVIDER_COLUMNS: Final = tuple(f.name for f in fields(ProviderRow))
+
+
+@dataclass(frozen=True, slots=True)
 class AuthRow:
     """The single joined row loaded for a local key (key, provider, router switch)."""
 
-    key: LocalKey
-    provider: Provider
+    key: KeyRow | LocalKey
+    provider: ProviderRow | Provider
     proxy_enabled: bool
     credential: str | None = None
 
@@ -124,10 +160,10 @@ class AuthRowLike(Protocol):
     """Structural shape accepted by ``authorize`` (``AuthRow`` or a lightweight stand-in)."""
 
     @property
-    def key(self) -> LocalKey: ...
+    def key(self) -> KeyRow | LocalKey: ...
 
     @property
-    def provider(self) -> Provider: ...
+    def provider(self) -> ProviderRow | Provider: ...
 
     @property
     def proxy_enabled(self) -> bool: ...
@@ -180,12 +216,20 @@ async def load_auth_row(session: AsyncSession, key_hash: str) -> AuthRow | None:
 
     Any database failure fails closed as ``service_unavailable``.
     """
+    keys = LocalKey.__table__.c
+    providers = Provider.__table__.c
+    router = RouterSettings.__table__.c
+    # Core select of plain columns: no ORM entity loading (about 2x cheaper per request, T-902).
     statement = (
-        select(LocalKey, Provider, RouterSettings.proxy_enabled)
-        .join_from(LocalKey, Provider, Provider.id == LocalKey.provider_id)
-        .join_from(LocalKey, RouterSettings, RouterSettings.id == 1)
-        .where(LocalKey.key_hash == key_hash)
-        .execution_options(populate_existing=True)
+        select(
+            *(keys[name].label(f"k_{name}") for name in _KEY_COLUMNS),
+            *(providers[name].label(f"p_{name}") for name in _PROVIDER_COLUMNS),
+            router.proxy_enabled,
+        )
+        .select_from(LocalKey.__table__)
+        .join(Provider.__table__, providers.id == keys.provider_id)
+        .join(RouterSettings.__table__, router.id == 1)
+        .where(keys.key_hash == key_hash)
     )
     try:
         result = await session.execute(statement)
@@ -198,11 +242,13 @@ async def load_auth_row(session: AsyncSession, key_hash: str) -> AuthRow | None:
         raise DrouteyError(ErrorCode.SERVICE_UNAVAILABLE, _SERVICE_UNAVAILABLE_MESSAGE) from None
     if row is None:
         return None
-    key, provider, proxy_enabled = row[0], row[1], row[2]
-    return AuthRow(key=key, provider=provider, proxy_enabled=bool(proxy_enabled))
+    values = row._mapping
+    key = KeyRow(**{name: values[f"k_{name}"] for name in _KEY_COLUMNS})
+    provider = ProviderRow(**{name: values[f"p_{name}"] for name in _PROVIDER_COLUMNS})
+    return AuthRow(key=key, provider=provider, proxy_enabled=bool(values["proxy_enabled"]))
 
 
-def _provider_kind(provider: Provider) -> ProviderKind:
+def _provider_kind(provider: ProviderRow | Provider) -> ProviderKind:
     kind = provider.kind
     value = kind.value if isinstance(kind, ModelProviderKind) else str(kind)
     if value == "openai":
@@ -214,10 +260,10 @@ def _provider_kind(provider: Provider) -> ProviderKind:
 
 def _row_parts(
     row: AuthRowLike | tuple[LocalKey, Provider, bool],
-) -> tuple[LocalKey, Provider, bool, str]:
+) -> tuple[KeyRow | LocalKey, ProviderRow | Provider, bool, str]:
     if isinstance(row, tuple):
-        key, provider, proxy_enabled = row
-        return key, provider, bool(proxy_enabled), ""
+        tuple_key, tuple_provider, tuple_enabled = row
+        return tuple_key, tuple_provider, bool(tuple_enabled), ""
     key = row.key
     provider = row.provider
     proxy_enabled = bool(row.proxy_enabled)

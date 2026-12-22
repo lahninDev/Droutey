@@ -94,7 +94,8 @@ export function useUsageSummaryQuery(period: UsagePeriod = "day", options: Polli
       }
       return data;
     },
-    refetchInterval: options.refetchInterval ?? 5000,
+    // Month totals change slowly and the query scans a month of request logs: poll it less often.
+    refetchInterval: options.refetchInterval ?? (period === "month" ? 30_000 : 5000),
   });
 }
 

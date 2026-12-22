@@ -24,6 +24,7 @@ from droutey.security.keys import generate_local_key, hash_secret, key_prefix
 from droutey.services.audit import record_audit
 
 MAX_ALLOWED_MODELS = 50
+_INT32_MAX = 2_147_483_647
 MAX_MODEL_PATTERN_LENGTH = 128
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
@@ -93,8 +94,9 @@ def _validate_allowed_models(value: Any) -> list[str]:
 
 
 def _validate_positive_int(field: str, value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise _validation_error(field, f"{field} must be a positive integer.")
+    # Upper bound = int32 max: these map to INTEGER columns; a larger value would fail the INSERT.
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _INT32_MAX:
+        raise _validation_error(field, f"{field} must be a positive integer <= {_INT32_MAX}.")
     return value
 
 

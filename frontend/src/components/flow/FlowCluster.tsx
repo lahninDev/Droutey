@@ -5,8 +5,8 @@ import { Link } from "react-router-dom";
 
 import { type ActiveRequest, type FlowEdge, FlowEdges } from "./FlowEdges";
 import { edgePath, type FlowCluster as Cluster, type FlowKey } from "./flowLayout";
-import { KeyNode } from "./KeyNode";
-import { ProviderNode, type ProviderSpend } from "./ProviderNode";
+import { MemoKeyNode } from "./KeyNode";
+import { MemoProviderNode, type ProviderSpend } from "./ProviderNode";
 
 export interface FlowClusterProps {
   cluster: Cluster;
@@ -22,6 +22,8 @@ export interface FlowClusterProps {
   renderProviderActions?: (cluster: Cluster) => ReactNode;
   onOpenKey?: (item: FlowKey) => void;
   onOpenProvider?: (cluster: Cluster) => void;
+  /** Re-render key/provider nodes when this changes (switch pending state, minute tick); see MemoKeyNode. */
+  version?: string;
 }
 
 function MoreNode({ count, onClick }: { count: number; onClick: () => void }) {
@@ -124,9 +126,10 @@ export function FlowCluster(props: FlowClusterProps) {
     </Anchor>
   );
   const providerNode = (
-    <ProviderNode
+    <MemoProviderNode
       cluster={cluster}
       spend={spend}
+      version={`${props.version ?? ""}|${collapsed}`}
       onOpen={props.onOpenProvider ? () => props.onOpenProvider?.(cluster) : undefined}
       actions={props.renderProviderActions?.(cluster)}
       footer={cluster.keyCount > 0 ? footer : undefined}
@@ -138,9 +141,10 @@ export function FlowCluster(props: FlowClusterProps) {
   const keyNodes = (
     <Stack gap="sm">
       {cluster.keys.map((item) => (
-        <KeyNode
+        <MemoKeyNode
           key={item.key.id}
           item={item}
+          version={props.version}
           onOpen={props.onOpenKey ? () => props.onOpenKey?.(item) : undefined}
           actions={props.renderKeyActions?.(item)}
           nodeRef={(element) => {

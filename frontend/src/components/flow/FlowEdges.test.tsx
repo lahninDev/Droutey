@@ -44,23 +44,23 @@ describe("FlowEdges live layer", () => {
 
   it("renders min(live, 3) pulse dots", () => {
     const { container } = draw([edge("a", 1), edge("b", 5)]);
-    expect(container.querySelectorAll("circle[data-pulse]")).toHaveLength(4);
-    expect(container.querySelectorAll("animateMotion")).toHaveLength(4);
+    expect(container.querySelectorAll("[data-pulse]")).toHaveLength(4);
+    expect(container.querySelectorAll("animateMotion")).toHaveLength(0);
   });
 
   it("omits pulses under reduced motion but keeps the chip", () => {
     stubMatchMedia(true);
     const { container } = draw([edge("a", 2)]);
-    expect(container.querySelectorAll("circle")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-pulse]")).toHaveLength(0);
     expect(screen.getByLabelText("2 requests in flight")).toBeInTheDocument();
   });
 
   it("shows nothing live for idle edges or a disabled provider", () => {
     const { container, rerender } = draw([edge("a", 0)]);
-    expect(container.querySelectorAll("circle")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-pulse]")).toHaveLength(0);
     expect(screen.queryByText(/live/)).not.toBeInTheDocument();
     rerender(<FlowEdges edges={[edge("a", 2)]} width={200} height={100} providerDisabled />);
-    expect(container.querySelectorAll("circle")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-pulse]")).toHaveLength(0);
     expect(screen.queryByText(/live/)).not.toBeInTheDocument();
   });
 });

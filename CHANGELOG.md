@@ -2,16 +2,41 @@
 
 All notable changes to Droutey are documented here.
 
-## [Unreleased]
+## [1.0.1] — 2026-12-22
 
-### Documentation
+Performance, reliability and security update. Drop-in upgrade for v1.0.0: no database migration or new environment
+variables; rebuild the Docker image.
 
-- Logged a post-1.0 performance audit plan and future optimization tasks (draft lightweight budgets, baseline harness,
-  hotspot hypotheses and guardrails).
+### Security
+
+- Hardened request parsing and validation: deeply nested JSON bodies now return a clean `400` instead of a `500` with a
+  traceback; integer limit fields above int32 maximum return `422` instead of `500`; provider `base_url` rejects
+  link-local / cloud-metadata addresses such as `169.254.169.254` while still allowing a local LLM server on loopback/LAN.
+- Bounded the stored `model` value to 128 characters: a forwarded request with an over-long model can no longer be served
+  while silently missing from `request_logs` and `usage_counters` (which let a local key evade its audit log and limits).
+  Forwarding of valid models is unchanged.
+- The upstream client refuses cookies and maps malformed upstream responses to fixed `upstream_unreachable` errors without
+  logging upstream bytes.
 
 ### Fixed
 
-- Updated the README dashboard screenshots (light/dark) to fix a visual bug in the v1.0.0 capture.
+- **Request limits are enforced under bursts**: admitted requests count immediately via an in-memory overlay, and cost
+  limits include finished-but-unwritten usage, so a key with a 500/day limit can no longer serve thousands of requests in
+  seconds because the background writer had not persisted counters yet.
+- More than 100 concurrent streams no longer queue for an upstream connection or fail with `504`.
+- Droutey raises its open-file limit at startup (Docker's default 1024 capped it near 500 concurrent streams).
+- Graceful shutdown is bounded: streams still open 10 seconds after `SIGTERM` are cut and recorded, and usage is drained
+  before exit (compose `stop_grace_period: 20s`).
+
+### Changed
+
+- Upstream HTTP uses an aiohttp-backed httpx transport (`httpx-aiohttp`): 1000 concurrent streams without errors.
+  `HTTP(S)_PROXY` environment variables are no longer used for upstream calls.
+- The UI loads ~4× fewer bytes: precompressed assets, year-long caching of hashed files, and pages loaded on first visit.
+- Dashboard under heavy live traffic: browser main-thread use drops from ~26% to ~3% via compositor-animated pulses,
+  memoized map nodes/sections, and showing the first 20 active requests; monthly usage summary is polled every 30 s.
+- Usage records are written in batches; database pool is 10 + 20 with no connection pre-ping. Benchmark throughput rises
+  from ~265 to ~400 req/s.
 
 ## [1.0.0] — 2026-12-20
 

@@ -2,7 +2,7 @@
 
 **Route your tokens. Survive the drought.**
 
-> **Status: 1.0.0** — first stable release. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **Status: 1.0.1** — performance, reliability and security update. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Droutey is a small, self-hosted API router for people running several AI agents on a limited API budget. You give Droutey
 your upstream credential once. Each agent or container gets its **own local key**. Then you can switch any agent off, cap what it
@@ -109,10 +109,21 @@ Refresh the live catalog stored in the database from OpenCode using any of:
 Use `make update-templates` to refresh only the bundled offline fallback in the repository before a release. A
 scheduled/live refresh service remains post-0.1.0 work.
 
+## Performance
+
+One Python process with a small footprint (measured on a developer machine against a zero-latency fake upstream):
+
+- ~94–101 MB RAM idle, 0 % CPU idle; image 314 MB.
+- ~5 ms added per request; ~400 requests/s on one core (~200 with spend limits on the key).
+- 1000 concurrent streams without errors; tokens are forwarded as they arrive.
+- Request limits stay exact under bursts.
+
 ## Current limitations
 
 - Chat Completions and Messages APIs only. No Responses API, embeddings, files or batches yet.
-- Costs are **estimates** based on prices you enter. Budgets are soft: they block the *next* request, so a request already in progress can go past the limit.
+- Costs are **estimates** based on prices you enter. Request limits are exact, even under bursts. Cost limits are soft:
+  they block the *next* request, so requests already in progress can go past the limit.
+- Upstream requests ignore `HTTP(S)_PROXY` environment variables (no egress proxy support yet).
 - Budget periods use UTC.
 - One admin account and one Droutey instance, with no horizontal scaling.
 - Only officially documented API-key authentication. No subscription or session-token reuse, ever.

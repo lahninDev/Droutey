@@ -317,7 +317,10 @@ class PriceUpdate(BaseModel):
 
 KeyName = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 ModelPattern = Annotated[str, Field(min_length=1, max_length=128)]
-PositiveLimit = Annotated[int, Field(gt=0)]
+# request_logs/local_keys limit columns are INTEGER (int32); a larger value passes Pydantic but
+# overflows the DB INSERT. Bound it so an out-of-range limit is a clean 422, not a 500.
+_INT32_MAX = 2_147_483_647
+PositiveLimit = Annotated[int, Field(gt=0, le=_INT32_MAX)]
 NonNegativeMoney = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=6)]
 
 

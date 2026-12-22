@@ -37,6 +37,9 @@ from droutey.proxy.registry import ActiveRequest, ActiveRequestRegistry
 logger = logging.getLogger(__name__)
 
 MAX_ERROR_BODY_BYTES: Final = 1024 * 1024
+# request_logs.model is VARCHAR(128); a client-supplied model longer than this would fail the usage
+# INSERT and silently drop the whole record (no log row, no usage counter). Bound it at the storage edge.
+MODEL_LOG_MAX_CHARS: Final = 128
 
 
 def _elapsed_ms(started_monotonic: float) -> int:
@@ -107,7 +110,7 @@ class RequestScope:
             provider_id=self.provider_id,
             client_ip=self.client_ip,
             endpoint=self.endpoint,
-            model=self.model,
+            model=self.model[:MODEL_LOG_MAX_CHARS] if self.model is not None else None,
             stream=self.stream,
             error_code=self.error_code,
             http_status=self.http_status,

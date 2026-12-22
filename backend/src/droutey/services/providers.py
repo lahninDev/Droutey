@@ -4,6 +4,7 @@ Services never commit; route handlers own transactions and apply post-commit ``E
 Credentials are encrypted before storage and are never logged, returned or included in error messages.
 """
 
+import ipaddress
 import json
 import logging
 import re
@@ -99,6 +100,18 @@ def normalize_base_url(base_url: str) -> str:
         raise _validation_error("base_url", "must not contain userinfo")
     if port is not None and port == 0:
         raise _validation_error("base_url", "port must be between 1 and 65535")
+    # Reject link-local literal IPs (169.254.0.0/16, fe80::/10): these reach no real LLM provider and
+    # include the cloud-metadata endpoint (169.254.169.254). Loopback/private are still allowed so a
+    # local LLM server (Ollama, LM Studio) keeps working; full egress filtering is out of scope — the
+    # admin who configures providers is already trusted with the host.
+    host = parsed.hostname
+    if host is not None:
+        try:
+            ip = ipaddress.ip_address(host.strip("[]"))
+        except ValueError:
+            ip = None
+        if ip is not None and ip.is_link_local:
+            raise _validation_error("base_url", "must not be a link-local address")
     return normalized
 
 
