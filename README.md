@@ -4,15 +4,14 @@
 
 > **Status: 1.0.1** — performance, reliability and security update. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
-Droutey is a small, self-hosted API router for people running several AI agents on a limited API budget. You give Droutey
-your upstream credential once. Each agent or container gets its **own local key**. Then you can switch any agent off, cap what it
-spends, or stop everything at once, without touching the agent's configuration or restarting its container.
+You hand Droutey your real LLM API key **once**. Every agent gets its own local `drt_…` key instead — so you can see who's
+spending what in real time, cap any agent's budget, and **cut off a runaway agent mid-stream**, without touching its config or
+restarting its container. One self-hosted process between your agents and any OpenAI- or Anthropic-compatible API.
 
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/screenshots/v1.0.0/dashboard-dark.webp">
-  <img alt="Droutey 1.0 dashboard: live Traffic Flow map with keys streaming to their providers, KPI sparklines, spend limits and active requests" src="docs/design/screenshots/v1.0.0/dashboard-light.webp">
-</picture>
+![Droutey's live Traffic Flow map: requests streaming from agent keys to their providers, then the kill switch cuts every in-flight request at once](docs/design/kill-switch.gif)
+
+> **Traffic Flow**, live. Each agent key streams to its provider; one click on the kill switch aborts all 8 in-flight streams at once, then resumes.
 
 ## Why
 
