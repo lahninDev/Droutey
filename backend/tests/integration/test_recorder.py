@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from droutey import clock
 from droutey.db import session_factory
-from droutey.models import LocalKey, Provider, RequestLog, UsageCounter, UsagePeriod
+from droutey.db.models import LocalKey, Provider, RequestLog, UsageCounter, UsagePeriod
 from droutey.proxy.accounting import Outcome, UsageRecord, UsageRecorder
 from tests.conftest import FrozenClock
 from tests.factories import make_key, make_price, make_provider
@@ -372,7 +372,6 @@ async def test_db_failure_is_logged_and_worker_keeps_running(
     caplog.set_level(logging.DEBUG)
     provider = await make_provider(db_session)
     key, secret = await make_key(db_session, provider)
-    provider_id = provider.id
     credential_ciphertext = provider.credential_ciphertext
     await make_price(
         db_session,
@@ -384,8 +383,9 @@ async def test_db_failure_is_logged_and_worker_keeps_running(
     await db_session.commit()
 
     bad = _record(
-        provider_id=provider_id,
-        local_key_id=uuid.uuid4(),
+        key,
+        provider,
+        duration_ms=2**70,  # does not fit the column, so the write fails
         model="gpt-priced",
         input_tokens=5,
         output_tokens=5,
@@ -508,3 +508,59 @@ async def test_lifespan_wires_recorder_and_drains_on_shutdown(
     assert log.estimated_cost is None
     await db_session.refresh(key)
     assert key.last_used_at == frozen_clock.now
+
+
+@pytest.mark.parametrize("delete_provider", [False, True])
+async def test_request_finishing_after_its_key_is_deleted_is_still_logged(
+    db_engine: AsyncEngine,
+    db_session: AsyncSession,
+    frozen_clock: FrozenClock,
+    caplog: pytest.LogCaptureFixture,
+    delete_provider: bool,
+) -> None:
+    gone_provider = await make_provider(db_session)
+    gone_key, _ = await make_key(db_session, gone_provider)
+    provider = await make_provider(db_session)
+    key, _ = await make_key(db_session, provider)
+    await make_price(db_session, provider, model_pattern="gpt-priced")
+    await db_session.commit()
+    orphan = _record(gone_key, gone_provider, input_tokens=10, output_tokens=5, usage_complete=True)
+    normal = _record(key, provider, input_tokens=1_000_000, output_tokens=0, usage_complete=True)
+    gone_provider_id, key_id = gone_provider.id, key.id
+
+    await db_session.delete(gone_key)
+    await db_session.flush()
+    if delete_provider:
+        await db_session.delete(gone_provider)
+    await db_session.commit()
+
+    recorder = UsageRecorder(session_factory(db_engine))
+    recorder.submit(orphan)
+    recorder.submit(normal)
+    recorder.start()
+    await recorder.drain(2.0)
+
+    db_session.expire_all()
+    log = await db_session.get(RequestLog, orphan.id)
+    assert log is not None
+    assert log.local_key_id is None
+    assert log.provider_id == (None if delete_provider else gone_provider_id)
+    assert (log.input_tokens, log.output_tokens, log.outcome) == (10, 5, "success")
+    kept = await db_session.get(RequestLog, normal.id)
+    assert kept is not None and kept.local_key_id == key_id
+    counters = await _counters(db_session)
+    assert {(c.local_key_id, c.requests, c.estimated_cost) for c in counters} == {(key_id, 1, Decimal("1"))}
+    assert "failed to write usage record" not in caplog.text
+
+
+async def test_integrity_error_without_a_deleted_reference_is_reported_once(
+    db_engine: AsyncEngine, db_session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    record = _record()
+    async with _running_recorder(db_engine) as recorder:
+        recorder.submit(record)
+        recorder.submit(record)  # the same id again
+        await recorder.drain(2.0)
+
+    assert await db_session.scalar(select(func.count()).select_from(RequestLog)) == 1
+    assert caplog.text.count("failed to write usage record") == 1

@@ -10,12 +10,17 @@ from fnmatch import fnmatchcase
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from droutey import clock
+from droutey.db.models import ModelPrice
+from droutey.db.queries import prices as price_queries
+from droutey.db.queries.providers import provider_exists
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import ModelPrice, Provider
+from droutey.errors.prices import PRICE_NOT_FOUND, PRICE_PATTERN_TAKEN
+from droutey.errors.providers import PROVIDER_NOT_FOUND
 from droutey.providers.base import Usage
 
 _MONEY_QUANTUM: Final[Decimal] = Decimal("0.000001")
@@ -98,15 +103,14 @@ def _money(value: Decimal) -> Decimal:
 
 
 async def _require_provider(session: AsyncSession, provider_id: UUID) -> None:
-    exists = await session.scalar(select(Provider.id).where(Provider.id == provider_id))
-    if exists is None:
-        raise DrouteyError(ErrorCode.NOT_FOUND, "Provider not found.")
+    if not await provider_exists(session, provider_id):
+        raise PROVIDER_NOT_FOUND()
 
 
 async def _require_price(session: AsyncSession, price_id: UUID) -> ModelPrice:
-    price = await session.get(ModelPrice, price_id)
+    price = await price_queries.get_price(session, price_id)
     if price is None:
-        raise DrouteyError(ErrorCode.NOT_FOUND, "Price not found.")
+        raise PRICE_NOT_FOUND()
     return price
 
 
@@ -117,25 +121,15 @@ async def _ensure_pattern_unique(
     *,
     exclude_price_id: UUID | None = None,
 ) -> None:
-    statement = select(ModelPrice.id).where(
-        ModelPrice.provider_id == provider_id,
-        ModelPrice.model_pattern == model_pattern,
-    )
-    if exclude_price_id is not None:
-        statement = statement.where(ModelPrice.id != exclude_price_id)
-    if await session.scalar(statement.limit(1)) is not None:
-        raise DrouteyError(
-            ErrorCode.CONFLICT,
-            "A price for this model pattern already exists for this provider.",
-        )
+    if await price_queries.price_pattern_in_use(
+        session, provider_id, model_pattern, exclude_id=exclude_price_id
+    ):
+        raise PRICE_PATTERN_TAKEN()
 
 
 async def list_prices(session: AsyncSession, provider_id: UUID) -> list[ModelPrice]:
     await _require_provider(session, provider_id)
-    result = await session.scalars(
-        select(ModelPrice).where(ModelPrice.provider_id == provider_id).order_by(ModelPrice.model_pattern)
-    )
-    return list(result.all())
+    return await price_queries.list_prices(session, provider_id)
 
 
 async def create_price(
@@ -162,7 +156,13 @@ async def create_price(
         updated_at=now,
     )
     session.add(price)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError:
+        # Another request saved the pattern or deleted the provider after the checks above.
+        await session.rollback()
+        await _require_provider(session, provider_id)
+        raise PRICE_PATTERN_TAKEN() from None
     return price
 
 
@@ -210,7 +210,12 @@ async def update_price(
 
     if changed:
         price.updated_at = clock.utcnow()
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError:
+            raise PRICE_PATTERN_TAKEN() from None
+        except StaleDataError:
+            raise PRICE_NOT_FOUND() from None  # deleted by another request after it was loaded
     return price
 
 
@@ -222,10 +227,7 @@ async def delete_price(session: AsyncSession, price_id: UUID) -> None:
 
 async def resolve_price(session: AsyncSession, provider_id: UUID, model: str) -> ModelPrice | None:
     """Resolve a model against one provider's prices in a single query."""
-    result = await session.scalars(
-        select(ModelPrice).where(ModelPrice.provider_id == provider_id).order_by(ModelPrice.model_pattern)
-    )
-    return select_price(result.all(), model)
+    return select_price(await price_queries.list_prices(session, provider_id), model)
 
 
 async def resolve_provider_price(session: AsyncSession, provider_id: UUID, model: str) -> ModelPrice | None:

@@ -3,19 +3,19 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
-from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditActor, RouterSettings
+from droutey.db.models import AuditActor, RouterSettings
+from droutey.db.queries.settings import get_router_settings
+from droutey.errors import ErrorCode
+from droutey.errors.settings import SETTINGS_NOT_INITIALIZED
 from droutey.proxy.registry import Effects
 from droutey.services.audit import record_audit
-
-ROUTER_SETTINGS_ID = 1
 
 
 async def get_settings_row(session: AsyncSession) -> RouterSettings:
     """Return the singleton ``router_settings`` row, which migration 0001 seeds."""
-    row = await session.get(RouterSettings, ROUTER_SETTINGS_ID)
+    row = await get_router_settings(session)
     if row is None:
-        raise DrouteyError(ErrorCode.INTERNAL_ERROR, "Router settings are not initialized.")
+        raise SETTINGS_NOT_INITIALIZED()
     return row
 
 

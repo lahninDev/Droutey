@@ -15,19 +15,21 @@ import logging
 from collections import deque
 from collections.abc import Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import insert, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from droutey import clock
-from droutey.models import LocalKey, ModelPrice, RequestLog, UsageCounter, UsagePeriod
+from droutey.db.models import ModelPrice, RequestLog, UsagePeriod
+from droutey.db.queries import keys as key_queries
+from droutey.db.queries import usage as usage_queries
+from droutey.db.queries.providers import provider_exists
 from droutey.providers.base import Usage
 from droutey.services.prices import estimate_cost, resolve_price
 
@@ -237,32 +239,17 @@ async def _upsert_counters(
     estimated_cost = cost if cost is not None else _ZERO
 
     for period, period_start in ((UsagePeriod.DAY, day), (UsagePeriod.MONTH, month)):
-        statement = (
-            pg_insert(UsageCounter)
-            .values(
-                local_key_id=key_id,
-                period=period,
-                period_start=period_start,
-                requests=1,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cache_read_tokens=cache_read_tokens,
-                cache_write_tokens=cache_write_tokens,
-                estimated_cost=estimated_cost,
-            )
-            .on_conflict_do_update(
-                index_elements=["local_key_id", "period", "period_start"],
-                set_={
-                    "requests": UsageCounter.requests + 1,
-                    "input_tokens": UsageCounter.input_tokens + input_tokens,
-                    "output_tokens": UsageCounter.output_tokens + output_tokens,
-                    "cache_read_tokens": UsageCounter.cache_read_tokens + cache_read_tokens,
-                    "cache_write_tokens": UsageCounter.cache_write_tokens + cache_write_tokens,
-                    "estimated_cost": UsageCounter.estimated_cost + estimated_cost,
-                },
-            )
+        await usage_queries.add_request_to_counter(
+            session,
+            key_id,
+            period,
+            period_start,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+            estimated_cost=estimated_cost,
         )
-        await session.execute(statement)
 
 
 async def _write_record(session_factory: async_sessionmaker[AsyncSession], record: UsageRecord) -> None:
@@ -296,11 +283,34 @@ async def _write_record(session_factory: async_sessionmaker[AsyncSession], recor
         if record.forwarded and record.billable and record.local_key_id is not None:
             await _upsert_counters(session, record.local_key_id, record, estimated_cost)
         if record.forwarded and record.local_key_id is not None:
-            await session.execute(
-                update(LocalKey)
-                .where(LocalKey.id == record.local_key_id)
-                .values(last_used_at=clock.utcnow(), updated_at=LocalKey.updated_at)
-            )
+            await key_queries.mark_key_used(session, record.local_key_id, clock.utcnow())
+
+
+async def _detach_deleted(
+    session_factory: async_sessionmaker[AsyncSession], record: UsageRecord
+) -> UsageRecord:
+    """``record`` without its key or provider, if that was deleted while the request was finishing."""
+    async with session_factory() as session:
+        if record.local_key_id is not None and not await key_queries.key_exists(session, record.local_key_id):
+            record = replace(record, local_key_id=None)
+        if record.provider_id is not None and not await provider_exists(session, record.provider_id):
+            record = replace(record, provider_id=None)
+    return record
+
+
+async def _write_record_detaching(
+    session_factory: async_sessionmaker[AsyncSession], record: UsageRecord
+) -> None:
+    """Write ``record``. History outlives its key and provider (ADR-030), so a deleted one is left out."""
+    while True:
+        try:
+            await _write_record(session_factory, record)
+            return
+        except IntegrityError:
+            detached = await _detach_deleted(session_factory, record)
+            if detached == record:
+                raise  # not caused by a deletion
+            record = detached  # at most twice: once for the key, once for the provider
 
 
 def _period_starts(started_at: datetime) -> tuple[date, date]:
@@ -389,30 +399,11 @@ async def _write_batch(
                 totals["cache_read_tokens"] += _token_count(record.cache_read_tokens)
                 totals["cache_write_tokens"] += _token_count(record.cache_write_tokens)
                 totals["estimated_cost"] += cost if cost is not None else _ZERO
-        await session.execute(insert(RequestLog), rows)
+        await usage_queries.insert_request_logs(session, rows)
         if counters:
-            statement = pg_insert(UsageCounter).values(list(counters.values()))
-            excluded = statement.excluded
-            await session.execute(
-                statement.on_conflict_do_update(
-                    index_elements=["local_key_id", "period", "period_start"],
-                    set_={
-                        "requests": UsageCounter.requests + excluded.requests,
-                        "input_tokens": UsageCounter.input_tokens + excluded.input_tokens,
-                        "output_tokens": UsageCounter.output_tokens + excluded.output_tokens,
-                        "cache_read_tokens": UsageCounter.cache_read_tokens + excluded.cache_read_tokens,
-                        "cache_write_tokens": UsageCounter.cache_write_tokens + excluded.cache_write_tokens,
-                        "estimated_cost": UsageCounter.estimated_cost + excluded.estimated_cost,
-                    },
-                )
-            )
+            await usage_queries.add_to_counters(session, list(counters.values()))
         if used_keys:
-            await session.execute(
-                update(LocalKey)
-                .where(LocalKey.id.in_(used_keys))
-                .values(last_used_at=clock.utcnow(), updated_at=LocalKey.updated_at)
-                .execution_options(synchronize_session=False)
-            )
+            await key_queries.mark_keys_used(session, used_keys, clock.utcnow())
 
 
 class UsageRecorder:
@@ -499,7 +490,7 @@ class UsageRecorder:
                 )
         for record in batch:
             try:
-                await _write_record(self._session_factory, record)
+                await _write_record_detaching(self._session_factory, record)
             except Exception:
                 logger.exception(
                     "failed to write usage record",

@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from droutey import clock
 from droutey.cli import main as cli_main
 from droutey.config import get_settings
+from droutey.db.models import AdminCredential, AdminSession, AuditActor, AuditEvent
 from droutey.errors import DrouteyError
 from droutey.main import create_app
-from droutey.models import AdminCredential, AdminSession, AuditActor, AuditEvent
 from droutey.security.keys import hash_secret
 from droutey.security.passwords import hash_password, verify_password
 from droutey.services import auth as auth_service
@@ -64,7 +64,7 @@ async def test_login_ok_sets_cookie_and_returns_session(
     caplog.set_level(logging.DEBUG)
 
     response = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"password": ADMIN_TEST_PASSWORD},
         headers={"User-Agent": "droutey-test-agent"},
     )
@@ -95,7 +95,7 @@ async def test_login_ok_sets_cookie_and_returns_session(
     assert admin_session.last_seen_at == frozen_clock.now
     assert admin_session.expires_at == frozen_clock.now + timedelta(hours=12)
 
-    session_response = await client.get("/api/auth/session")
+    session_response = await client.get("/api/v1/auth/session")
     assert session_response.status_code == 200
     assert session_response.json() == {"expires_at": "2026-01-16T00:00:00.000Z"}
 
@@ -108,7 +108,7 @@ async def test_cookie_is_secure_when_configured(
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            response = await client.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+            response = await client.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
     assert response.status_code == 204
     lowered = response.headers["set-cookie"].lower()
     assert "secure" in lowered
@@ -127,7 +127,7 @@ async def test_login_failure_returns_401_and_writes_ip_only_audit(
     caplog.set_level(logging.DEBUG)
     wrong = "wrong-password-999"
 
-    response = await client.post("/api/auth/login", json={"password": wrong})
+    response = await client.post("/api/v1/auth/login", json={"password": wrong})
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "invalid_credentials"
@@ -152,7 +152,7 @@ async def test_no_default_password_every_login_fails_and_logs_how_to_set(
     caplog.set_level(logging.DEBUG, logger="droutey.services.auth")
     attempted = "some-attempted-password"
 
-    response = await client.post("/api/auth/login", json={"password": attempted})
+    response = await client.post("/api/v1/auth/login", json={"password": attempted})
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "invalid_credentials"
@@ -172,17 +172,17 @@ async def test_login_throttle_returns_429_with_retry_after(
     await _store_password(db_session, ADMIN_TEST_PASSWORD)
 
     for _ in range(5):
-        response = await client.post("/api/auth/login", json={"password": "wrong-password-123"})
+        response = await client.post("/api/v1/auth/login", json={"password": "wrong-password-123"})
         assert response.status_code == 401
 
-    throttled = await client.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+    throttled = await client.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
     assert throttled.status_code == 429
     assert throttled.json()["error"]["code"] == "too_many_login_attempts"
     assert int(throttled.headers["retry-after"]) >= 1
     assert await _session_count(db_session) == 0
 
     frozen_clock.advance(300)
-    response = await client.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+    response = await client.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
     assert response.status_code == 204
 
 
@@ -190,15 +190,15 @@ async def test_expired_session_returns_401(
     admin_client: httpx.AsyncClient,
     frozen_clock: FrozenClock,
 ) -> None:
-    assert (await admin_client.get("/api/auth/session")).status_code == 200
+    assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
     frozen_clock.advance(12 * 3600 + 1)
-    response = await admin_client.get("/api/auth/session")
+    response = await admin_client.get("/api/v1/auth/session")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
 
 
 async def test_request_without_session_returns_401(client: httpx.AsyncClient) -> None:
-    response = await client.get("/api/auth/session")
+    response = await client.get("/api/v1/auth/session")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
 
@@ -211,7 +211,7 @@ async def test_logout_deletes_session_and_clears_cookie(
     assert token is not None
     assert await _session_count(db_session) == 1
 
-    response = await admin_client.post("/api/auth/logout")
+    response = await admin_client.post("/api/v1/auth/logout")
 
     assert response.status_code == 204
     set_cookie = response.headers["set-cookie"].lower()
@@ -222,7 +222,7 @@ async def test_logout_deletes_session_and_clears_cookie(
     assert "samesite=strict" in set_cookie
     assert await _session_count(db_session) == 0
 
-    response = await admin_client.get("/api/auth/session", headers={"cookie": f"droutey_session={token}"})
+    response = await admin_client.get("/api/v1/auth/session", headers={"cookie": f"droutey_session={token}"})
     assert response.status_code == 401
 
 
@@ -235,21 +235,21 @@ async def test_password_change_keeps_current_session_and_kills_others(
     transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
     other = httpx.AsyncClient(transport=transport, base_url="http://testserver")
     async with other:
-        login = await other.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+        login = await other.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
         assert login.status_code == 204
-        assert (await other.get("/api/auth/session")).status_code == 200
+        assert (await other.get("/api/v1/auth/session")).status_code == 200
         assert await _session_count(db_session) == 2
 
         new_password = "New-Admin-Password-456"
         caplog.set_level(logging.DEBUG)
         response = await admin_client.post(
-            "/api/auth/password",
+            "/api/v1/auth/password",
             json={"current_password": ADMIN_TEST_PASSWORD, "new_password": new_password},
         )
         assert response.status_code == 204
 
-        assert (await admin_client.get("/api/auth/session")).status_code == 200
-        assert (await other.get("/api/auth/session")).status_code == 401
+        assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
+        assert (await other.get("/api/v1/auth/session")).status_code == 401
         assert await _session_count(db_session) == 1
         current_token = admin_client.cookies.get("droutey_session")
         assert current_token is not None
@@ -272,9 +272,9 @@ async def test_password_change_keeps_current_session_and_kills_others(
         assert new_password not in caplog.text
         assert ADMIN_TEST_PASSWORD not in caplog.text
 
-        old_login = await other.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+        old_login = await other.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
         assert old_login.status_code == 401
-        new_login = await other.post("/api/auth/login", json={"password": new_password})
+        new_login = await other.post("/api/v1/auth/login", json={"password": new_password})
         assert new_login.status_code == 204
 
 
@@ -288,7 +288,7 @@ async def test_password_change_rejects_wrong_current_and_short_new(
     assert original_hash is not None
 
     wrong = await admin_client.post(
-        "/api/auth/password",
+        "/api/v1/auth/password",
         json={"current_password": "not-the-password", "new_password": "New-Admin-Password-456"},
     )
     assert wrong.status_code == 401
@@ -296,7 +296,7 @@ async def test_password_change_rejects_wrong_current_and_short_new(
 
     short_secret = "short-pass"
     short = await admin_client.post(
-        "/api/auth/password",
+        "/api/v1/auth/password",
         json={"current_password": ADMIN_TEST_PASSWORD, "new_password": short_secret},
     )
     assert short.status_code == 422
@@ -313,7 +313,7 @@ async def test_password_change_rejects_wrong_current_and_short_new(
 
 async def test_password_change_rejects_extra_fields(admin_client: httpx.AsyncClient) -> None:
     response = await admin_client.post(
-        "/api/auth/password",
+        "/api/v1/auth/password",
         json={
             "current_password": ADMIN_TEST_PASSWORD,
             "new_password": "New-Admin-Password-456",
@@ -331,7 +331,7 @@ async def test_origin_mismatch_returns_403_and_match_is_allowed(
     await _store_password(db_session, ADMIN_TEST_PASSWORD)
 
     mismatched = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"password": ADMIN_TEST_PASSWORD},
         headers={"Origin": "http://evil.example"},
     )
@@ -340,14 +340,14 @@ async def test_origin_mismatch_returns_403_and_match_is_allowed(
     assert await _session_count(db_session) == 0
 
     null_origin = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"password": ADMIN_TEST_PASSWORD},
         headers={"Origin": "null"},
     )
     assert null_origin.status_code == 403
 
     matched = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"password": ADMIN_TEST_PASSWORD},
         headers={"Origin": "http://testserver"},
     )
@@ -359,7 +359,7 @@ async def test_origin_mismatch_is_enforced_on_authenticated_post(
     admin_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    response = await admin_client.post("/api/auth/logout", headers={"Origin": "https://evil.example"})
+    response = await admin_client.post("/api/v1/auth/logout", headers={"Origin": "https://evil.example"})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden_origin"
     assert await _session_count(db_session) == 1
@@ -372,20 +372,20 @@ async def test_non_json_content_type_returns_415(
     secret = "password-in-text-body"
     body = json.dumps({"password": secret}).encode()
 
-    response = await client.post("/api/auth/login", content=body, headers={"Content-Type": "text/plain"})
+    response = await client.post("/api/v1/auth/login", content=body, headers={"Content-Type": "text/plain"})
     assert response.status_code == 415
     assert response.json()["error"]["code"] == "unsupported_media_type"
     assert secret not in response.text
     assert secret not in caplog.text
 
-    missing = await client.post("/api/auth/login", content=body)
+    missing = await client.post("/api/v1/auth/login", content=body)
     assert missing.status_code == 415
     assert missing.json()["error"]["code"] == "unsupported_media_type"
 
 
 async def test_json_content_type_with_charset_is_accepted(client: httpx.AsyncClient) -> None:
     response = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         content=json.dumps({"password": "wrong-password-123"}).encode(),
         headers={"Content-Type": "application/json; charset=utf-8"},
     )
@@ -398,7 +398,7 @@ async def test_admin_body_larger_than_limit_returns_413(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     secret = "x" * 70_000
-    response = await client.post("/api/auth/login", json={"password": secret})
+    response = await client.post("/api/v1/auth/login", json={"password": secret})
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "request_too_large"
     assert secret not in response.text
@@ -407,7 +407,7 @@ async def test_admin_body_larger_than_limit_returns_413(
 
 async def test_admin_invalid_oversized_body_is_rejected_before_parsing(client: httpx.AsyncClient) -> None:
     response = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         content=b"{" + b"x" * 70_000,
         headers={"content-type": "application/json"},
     )
@@ -421,7 +421,7 @@ async def test_admin_chunked_oversized_body_is_rejected(client: httpx.AsyncClien
             yield b"x" * 10_000
 
     response = await client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         content=chunks(),
         headers={"content-type": "application/json"},
     )
@@ -435,20 +435,20 @@ async def test_last_seen_at_updates_at_most_once_per_minute(
     frozen_clock: FrozenClock,
 ) -> None:
     login_time = frozen_clock.now
-    assert (await admin_client.get("/api/auth/session")).status_code == 200
+    assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
     assert await db_session.scalar(select(AdminSession.last_seen_at)) == login_time
 
     frozen_clock.advance(30)
-    assert (await admin_client.get("/api/auth/session")).status_code == 200
+    assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
     assert await db_session.scalar(select(AdminSession.last_seen_at)) == login_time
 
     frozen_clock.advance(31)
     updated_at = frozen_clock.now
-    assert (await admin_client.get("/api/auth/session")).status_code == 200
+    assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
     assert await db_session.scalar(select(AdminSession.last_seen_at)) == updated_at
 
     frozen_clock.advance(30)
-    assert (await admin_client.get("/api/auth/session")).status_code == 200
+    assert (await admin_client.get("/api/v1/auth/session")).status_code == 200
     assert await db_session.scalar(select(AdminSession.last_seen_at)) == updated_at
 
 
@@ -524,7 +524,7 @@ async def test_cli_set_password_stdin(
     assert password not in json.dumps(events[0].details)
     assert password not in caplog.text
 
-    login = await client.post("/api/auth/login", json={"password": password})
+    login = await client.post("/api/v1/auth/login", json={"password": password})
     assert login.status_code == 204
 
 

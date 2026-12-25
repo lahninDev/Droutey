@@ -15,8 +15,8 @@ from cryptography.fernet import Fernet
 
 from droutey.config import get_settings
 from droutey.db import create_engine_from_settings, session_factory
+from droutey.db.models import AuditActor
 from droutey.errors import DrouteyError
-from droutey.models import AuditActor
 from droutey.services import auth as auth_service
 from droutey.services import settings as settings_service
 from droutey.services import template_catalog

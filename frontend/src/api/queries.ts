@@ -10,7 +10,7 @@ export function useLoginMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: components["schemas"]["LoginRequest"]) => {
-      await api.POST("/api/auth/login", { body });
+      await api.POST("/api/v1/auth/login", { body });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
@@ -22,7 +22,7 @@ export function useLogoutMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      await api.POST("/api/auth/logout");
+      await api.POST("/api/v1/auth/logout");
     },
     onSuccess: () => {
       queryClient.clear();
@@ -36,7 +36,7 @@ export function useSettingsQuery() {
   return useQuery({
     queryKey: ["settings"],
     queryFn: async () => {
-      const { data } = await api.GET("/api/settings");
+      const { data } = await api.GET("/api/v1/settings");
       if (data === undefined) {
         throw new Error("Empty settings response.");
       }
@@ -68,7 +68,7 @@ export function useUpdateSettingsMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: SettingsUpdate) => {
-      const { data } = await api.PATCH("/api/settings", { body });
+      const { data } = await api.PATCH("/api/v1/settings", { body });
       if (data === undefined) {
         throw new Error("Empty settings response.");
       }
@@ -88,7 +88,7 @@ export function useUsageSummaryQuery(period: UsagePeriod = "day", options: Polli
   return useQuery({
     queryKey: ["usage", period],
     queryFn: async () => {
-      const { data } = await api.GET("/api/usage/summary", { params: { query: { period } } });
+      const { data } = await api.GET("/api/v1/usage/summary", { params: { query: { period } } });
       if (data === undefined) {
         throw new Error("Empty usage summary response.");
       }
@@ -109,7 +109,7 @@ export function useUsageTimeseriesQuery(range: UsageRange = "24h", filters: Usag
   return useQuery({
     queryKey: ["usage", "timeseries", range, filters],
     queryFn: async () => {
-      const { data } = await api.GET("/api/usage/timeseries", {
+      const { data } = await api.GET("/api/v1/usage/timeseries", {
         params: { query: { range, key_id, provider_id } },
       });
       if (data === undefined) {
@@ -125,7 +125,7 @@ export function useActiveRequestsQuery() {
   return useQuery({
     queryKey: ["active-requests"],
     queryFn: async () => {
-      const { data } = await api.GET("/api/active-requests");
+      const { data } = await api.GET("/api/v1/active-requests");
       if (data === undefined) {
         throw new Error("Empty active requests response.");
       }
@@ -140,7 +140,7 @@ export function useRequestsQuery(filters: RequestsFilters = {}, options: Polling
   return useInfiniteQuery({
     queryKey: ["requests", filters],
     queryFn: async ({ pageParam }) => {
-      const { data } = await api.GET("/api/requests", {
+      const { data } = await api.GET("/api/v1/requests", {
         params: {
           query: {
             limit,
@@ -168,7 +168,7 @@ export function useChangePasswordMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: components["schemas"]["PasswordChangeRequest"]) => {
-      await api.POST("/api/auth/password", { body });
+      await api.POST("/api/v1/auth/password", { body });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["audit"] });
@@ -183,7 +183,7 @@ export function useAuditEventsQuery() {
     queryKey: ["audit"],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
-      const { data } = await api.GET("/api/audit-events", {
+      const { data } = await api.GET("/api/v1/audit-events", {
         params: pageParam === null ? {} : { query: { cursor: pageParam } },
       });
       if (data === undefined) {
@@ -201,7 +201,7 @@ export function useMetaQuery() {
   return useQuery({
     queryKey: ["meta"],
     queryFn: async () => {
-      const { data } = await api.GET("/api/meta");
+      const { data } = await api.GET("/api/v1/meta");
       if (data === undefined) {
         throw new Error("Empty meta response.");
       }
@@ -216,7 +216,7 @@ export function useProvidersQuery() {
   return useQuery({
     queryKey: ["providers"],
     queryFn: async () => {
-      const { data } = await api.GET("/api/providers");
+      const { data } = await api.GET("/api/v1/providers");
       if (data === undefined) {
         throw new Error("Empty providers response.");
       }
@@ -229,7 +229,7 @@ export function useProviderQuery(providerId: string) {
   return useQuery({
     queryKey: ["providers", providerId],
     queryFn: async () => {
-      const { data } = await api.GET("/api/providers/{provider_id}", {
+      const { data } = await api.GET("/api/v1/providers/{provider_id}", {
         params: { path: { provider_id: providerId } },
       });
       if (data === undefined) {
@@ -244,7 +244,7 @@ export function useCreateProviderMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: components["schemas"]["ProviderCreate"]) => {
-      const { data } = await api.POST("/api/providers", { body });
+      const { data } = await api.POST("/api/v1/providers", { body });
       if (data === undefined) {
         throw new Error("Empty provider response.");
       }
@@ -266,7 +266,7 @@ export function useUpdateProviderMutation() {
       providerId: string;
       body: components["schemas"]["ProviderUpdate"];
     }) => {
-      const { data } = await api.PATCH("/api/providers/{provider_id}", {
+      const { data } = await api.PATCH("/api/v1/providers/{provider_id}", {
         params: { path: { provider_id: providerId } },
         body,
       });
@@ -293,7 +293,7 @@ export function useReplaceCredentialMutation() {
       if (credential === null) {
         throw new Error("Credential is required.");
       }
-      const { data } = await api.PUT("/api/providers/{provider_id}/credential", {
+      const { data } = await api.PUT("/api/v1/providers/{provider_id}/credential", {
         params: { path: { provider_id: providerId } },
         body: { credential },
       });
@@ -324,7 +324,7 @@ export function useReplaceCredentialMutation() {
 export function useTestProviderMutation() {
   return useMutation({
     mutationFn: async (providerId: string) => {
-      const { data } = await api.POST("/api/providers/{provider_id}/test", {
+      const { data } = await api.POST("/api/v1/providers/{provider_id}/test", {
         params: { path: { provider_id: providerId } },
       });
       if (data === undefined) {
@@ -341,7 +341,7 @@ export function usePricesQuery(providerId: string) {
   return useQuery({
     queryKey: ["prices", providerId],
     queryFn: async () => {
-      const { data } = await api.GET("/api/providers/{provider_id}/prices", {
+      const { data } = await api.GET("/api/v1/providers/{provider_id}/prices", {
         params: { path: { provider_id: providerId } },
       });
       if (data === undefined) {
@@ -356,7 +356,7 @@ export function useCreatePriceMutation(providerId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: components["schemas"]["PriceCreate"]) => {
-      const { data } = await api.POST("/api/providers/{provider_id}/prices", {
+      const { data } = await api.POST("/api/v1/providers/{provider_id}/prices", {
         params: { path: { provider_id: providerId } },
         body,
       });
@@ -381,7 +381,7 @@ export function useUpdatePriceMutation(providerId: string) {
       priceId: string;
       body: components["schemas"]["PriceUpdate"];
     }) => {
-      const { data } = await api.PATCH("/api/prices/{price_id}", {
+      const { data } = await api.PATCH("/api/v1/prices/{price_id}", {
         params: { path: { price_id: priceId } },
         body,
       });
@@ -400,7 +400,7 @@ export function useDeletePriceMutation(providerId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (priceId: string) => {
-      await api.DELETE("/api/prices/{price_id}", {
+      await api.DELETE("/api/v1/prices/{price_id}", {
         params: { path: { price_id: priceId } },
       });
     },
@@ -417,7 +417,7 @@ export function useResolvePriceQuery(providerId: string, model: string | null) {
       if (model === null) {
         throw new Error("Model is required.");
       }
-      const { data } = await api.GET("/api/providers/{provider_id}/prices/resolve", {
+      const { data } = await api.GET("/api/v1/providers/{provider_id}/prices/resolve", {
         params: { path: { provider_id: providerId }, query: { model } },
       });
       if (data === undefined) {
@@ -463,7 +463,7 @@ export function useKeysQuery(filters: KeyFilters = {}) {
   return useQuery({
     queryKey: ["keys", filters],
     queryFn: async () => {
-      const { data } = await api.GET("/api/keys", {
+      const { data } = await api.GET("/api/v1/keys", {
         params: {
           query: {
             provider_id: filters.provider_id,
@@ -484,7 +484,7 @@ export function useKeyQuery(keyId: string) {
   return useQuery({
     queryKey: ["keys", keyId],
     queryFn: async () => {
-      const { data } = await api.GET("/api/keys/{key_id}", {
+      const { data } = await api.GET("/api/v1/keys/{key_id}", {
         params: { path: { key_id: keyId } },
       });
       if (data === undefined) {
@@ -500,7 +500,7 @@ export function useCreateKeyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ body, onCreated }: CreateKeyVariables) => {
-      const { data } = await api.POST("/api/keys", { body });
+      const { data } = await api.POST("/api/v1/keys", { body });
       if (data === undefined) {
         throw new Error("Empty key creation response.");
       }
@@ -517,7 +517,7 @@ export function useUpdateKeyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, body }: UpdateKeyVariables) => {
-      const { data } = await api.PATCH("/api/keys/{key_id}", {
+      const { data } = await api.PATCH("/api/v1/keys/{key_id}", {
         params: { path: { key_id: id } },
         body,
       });
@@ -536,7 +536,7 @@ export function useRevokeKeyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (keyId: string) => {
-      const { data } = await api.POST("/api/keys/{key_id}/revoke", {
+      const { data } = await api.POST("/api/v1/keys/{key_id}/revoke", {
         params: { path: { key_id: keyId } },
       });
       if (data === undefined) {
@@ -550,12 +550,12 @@ export function useRevokeKeyMutation() {
   });
 }
 
-/** Permanently delete one revoked key (DELETE /api/keys/{id}, ADR-030). */
+/** Permanently delete one revoked key (DELETE /api/v1/keys/{id}, ADR-030). */
 export function useDeleteKeyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (keyId: string) => {
-      const { error } = await api.DELETE("/api/keys/{key_id}", { params: { path: { key_id: keyId } } });
+      const { error } = await api.DELETE("/api/v1/keys/{key_id}", { params: { path: { key_id: keyId } } });
       if (error !== undefined) {
         throw new Error("Failed to delete key.");
       }
@@ -567,12 +567,12 @@ export function useDeleteKeyMutation() {
   });
 }
 
-/** Permanently delete every revoked key (POST /api/keys/purge-revoked). */
+/** Permanently delete every revoked key (POST /api/v1/keys/purge-revoked). */
 export function usePurgeRevokedKeysMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const { data } = await api.POST("/api/keys/purge-revoked");
+      const { data } = await api.POST("/api/v1/keys/purge-revoked");
       if (data === undefined) {
         throw new Error("Empty purge response.");
       }
@@ -591,7 +591,7 @@ export function useTemplatesQuery() {
   return useQuery({
     queryKey: ["model-templates"],
     queryFn: async () => {
-      const { data } = await api.GET("/api/templates");
+      const { data } = await api.GET("/api/v1/templates");
       if (data === undefined) {
         throw new Error("Empty templates response.");
       }
@@ -605,7 +605,7 @@ export function useRefreshTemplatesMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const { data } = await api.POST("/api/templates/refresh");
+      const { data } = await api.POST("/api/v1/templates/refresh");
       if (data === undefined) {
         throw new Error("Empty templates response.");
       }

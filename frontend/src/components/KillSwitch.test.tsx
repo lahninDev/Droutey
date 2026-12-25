@@ -138,7 +138,7 @@ describe("KillSwitch", () => {
       expect(requests.some((request) => request.method === "PATCH")).toBe(true);
     });
     const patch = requests.find((request) => request.method === "PATCH");
-    expect(patch?.path).toBe("/api/settings");
+    expect(patch?.path).toBe("/api/v1/settings");
     expect(patch?.body).toEqual({ proxy_enabled: false });
     expect(
       await screen.findByText(/Proxy suspended\. 2 in-flight requests aborted\./),

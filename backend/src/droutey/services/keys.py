@@ -7,18 +7,21 @@ transaction as the change. The raw key is returned only by ``create_key`` and is
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
+from droutey.db.models import AuditActor, KeyStatus, LocalKey
+from droutey.db.queries import keys as key_queries
+from droutey.db.queries.keys import KeyView
+from droutey.db.queries.providers import get_provider_name
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditActor, KeyStatus, LocalKey, Provider
+from droutey.errors.keys import KEY_NAME_TAKEN, KEY_NOT_FOUND, KEY_NOT_REVOKED, KEY_REVOKED
+from droutey.errors.providers import PROVIDER_NOT_FOUND
 from droutey.proxy.registry import Effects
 from droutey.security.keys import generate_local_key, hash_secret, key_prefix
 from droutey.services.audit import record_audit
@@ -49,14 +52,6 @@ _UPDATE_FIELDS = frozenset(
         "expires_at",
     }
 )
-
-
-@dataclass(frozen=True, slots=True)
-class KeyView:
-    """A local key together with its provider's display name."""
-
-    key: LocalKey
-    provider_name: str
 
 
 def _validation_error(field: str, message: str) -> DrouteyError:
@@ -116,28 +111,13 @@ def _validate_money(field: str, value: Any) -> Decimal:
 def _validate_datetime(field: str, value: Any, *, must_be_future: bool) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise _validation_error(field, f"{field} must be a timezone-aware timestamp.")
+    try:
+        value.astimezone(UTC)
+    except OverflowError:
+        raise _validation_error(field, f"{field} is out of range.") from None
     if must_be_future and value <= clock.utcnow():
         raise _validation_error(field, f"{field} must be in the future.")
     return value
-
-
-async def _name_in_use(session: AsyncSession, name: str, *, exclude_id: uuid.UUID | None = None) -> bool:
-    statement = select(LocalKey.id).where(LocalKey.name == name, LocalKey.status != KeyStatus.REVOKED)
-    if exclude_id is not None:
-        statement = statement.where(LocalKey.id != exclude_id)
-    return (await session.execute(statement)).first() is not None
-
-
-async def _get_view(session: AsyncSession, key_id: uuid.UUID) -> KeyView | None:
-    result = await session.execute(
-        select(LocalKey, Provider.name)
-        .join(Provider, LocalKey.provider_id == Provider.id)
-        .where(LocalKey.id == key_id)
-    )
-    row = result.first()
-    if row is None:
-        return None
-    return KeyView(key=row[0], provider_name=row[1])
 
 
 async def list_keys(
@@ -148,24 +128,27 @@ async def list_keys(
     include_revoked: bool = False,
 ) -> list[KeyView]:
     """List keys ordered by name, optionally filtered by provider and status."""
-    statement = select(LocalKey, Provider.name).join(Provider, LocalKey.provider_id == Provider.id)
-    if provider_id is not None:
-        statement = statement.where(LocalKey.provider_id == provider_id)
-    if status is not None:
-        statement = statement.where(LocalKey.status == KeyStatus(status))
-    if not include_revoked:
-        statement = statement.where(LocalKey.status != KeyStatus.REVOKED)
-    statement = statement.order_by(LocalKey.name, LocalKey.created_at, LocalKey.id)
-    result = await session.execute(statement)
-    return [KeyView(key=row[0], provider_name=row[1]) for row in result.all()]
+    return await key_queries.list_keys(
+        session,
+        provider_id=provider_id,
+        status=KeyStatus(status) if status is not None else None,
+        include_revoked=include_revoked,
+    )
 
 
 async def get_key(session: AsyncSession, key_id: uuid.UUID) -> KeyView:
     """Return one key with its provider name; raise ``not_found`` when it does not exist."""
-    view = await _get_view(session, key_id)
+    view = await key_queries.get_key(session, key_id)
     if view is None:
-        raise DrouteyError(ErrorCode.NOT_FOUND, "Key not found.")
+        raise KEY_NOT_FOUND()
     return view
+
+
+async def _reload_key(session: AsyncSession, key: LocalKey) -> KeyView:
+    """Read a loaded key again; raise ``not_found`` when it was deleted in the meantime."""
+    key_id = key.id
+    session.expire(key)
+    return await get_key(session, key_id)
 
 
 async def create_key(
@@ -210,11 +193,11 @@ async def create_key(
         _validate_datetime("expires_at", expires_at, must_be_future=True) if expires_at is not None else None
     )
 
-    provider_name = await session.scalar(select(Provider.name).where(Provider.id == provider_id))
+    provider_name = await get_provider_name(session, provider_id)
     if provider_name is None:
-        raise DrouteyError(ErrorCode.NOT_FOUND, "Provider not found.")
-    if await _name_in_use(session, validated_name):
-        raise DrouteyError(ErrorCode.CONFLICT, "A key with this name already exists.")
+        raise PROVIDER_NOT_FOUND()
+    if await key_queries.key_name_in_use(session, validated_name):
+        raise KEY_NAME_TAKEN()
 
     secret = generate_local_key()
     now = clock.utcnow()
@@ -242,7 +225,11 @@ async def create_key(
     try:
         await session.flush()
     except IntegrityError:
-        raise DrouteyError(ErrorCode.CONFLICT, "A key with this name already exists.") from None
+        # Another request took the name or deleted the provider after the checks above.
+        await session.rollback()
+        if await get_provider_name(session, provider_id) is None:
+            raise PROVIDER_NOT_FOUND() from None
+        raise KEY_NAME_TAKEN() from None
 
     await record_audit(
         session,
@@ -302,25 +289,30 @@ async def update_key(
     view = await get_key(session, key_id)
     key = view.key
     if key.status is KeyStatus.REVOKED:
-        raise DrouteyError(ErrorCode.CONFLICT, "Revoked keys cannot be modified.")
+        raise KEY_REVOKED()
 
     normalized = _normalize_update_changes(changes)
     changed_fields = [field for field, value in normalized.items() if getattr(key, field) != value]
     if not changed_fields:
         return view, Effects()
 
-    if "name" in changed_fields and await _name_in_use(session, normalized["name"], exclude_id=key.id):
-        raise DrouteyError(ErrorCode.CONFLICT, "A key with this name already exists.")
+    if "name" in changed_fields and await key_queries.key_name_in_use(
+        session, normalized["name"], exclude_id=key.id
+    ):
+        raise KEY_NAME_TAKEN()
 
     old_status = key.status
-    for field in changed_fields:
-        setattr(key, field, normalized[field])
-    key.updated_at = clock.utcnow()
-
+    values = {field: normalized[field] for field in changed_fields}
     try:
-        await session.flush()
+        written = await key_queries.update_unrevoked_key(
+            session, key, {**values, "updated_at": clock.utcnow()}
+        )
     except IntegrityError:
-        raise DrouteyError(ErrorCode.CONFLICT, "A key with this name already exists.") from None
+        raise KEY_NAME_TAKEN() from None
+    if not written:
+        # Another request revoked the key, and perhaps deleted it, after it was loaded.
+        await _reload_key(session, key)
+        raise KEY_REVOKED()
 
     new_status = key.status
     if new_status is not old_status:
@@ -355,10 +347,11 @@ async def revoke_key(
         return view, Effects()
 
     now = clock.utcnow()
-    key.status = KeyStatus.REVOKED
-    key.revoked_at = now
-    key.updated_at = now
-    await session.flush()
+    written = await key_queries.update_unrevoked_key(
+        session, key, {"status": KeyStatus.REVOKED, "revoked_at": now, "updated_at": now}
+    )
+    if not written:
+        return await _reload_key(session, key), Effects()  # another request revoked it first
     await record_audit(session, actor, "key.revoked", target_type="key", target_id=key.id)
     return KeyView(key=key, provider_name=view.provider_name), Effects(
         abort_keys=[(key.id, ErrorCode.KEY_REVOKED)]
@@ -379,7 +372,7 @@ async def delete_revoked_key(
     view = await get_key(session, key_id)
     key = view.key
     if key.status is not KeyStatus.REVOKED:
-        raise DrouteyError(ErrorCode.CONFLICT, "Only revoked keys can be deleted. Revoke the key first.")
+        raise KEY_NOT_REVOKED()
     name = key.name
     await session.delete(key)
     await session.flush()
@@ -395,11 +388,7 @@ async def purge_revoked_keys(
     actor: AuditActor | str = AuditActor.ADMIN,
 ) -> int:
     """Delete every revoked key, optionally only those revoked before ``revoked_before``; return the count."""
-    statement = delete(LocalKey).where(LocalKey.status == KeyStatus.REVOKED)
-    if revoked_before is not None:
-        statement = statement.where(LocalKey.revoked_at < revoked_before)
-    result = await session.execute(statement.returning(LocalKey.id))
-    deleted = len(result.all())
+    deleted = await key_queries.delete_revoked_keys(session, revoked_before=revoked_before)
     if deleted > 0:
         details: dict[str, Any] = {"count": deleted}
         if revoked_before is not None:

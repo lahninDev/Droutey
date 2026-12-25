@@ -13,13 +13,13 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from droutey.models import (
+from droutey.db.models import (
     KeyStatus,
     LocalKey,
     Provider,
     RequestLog,
 )
-from droutey.models import ProviderKind as ModelProviderKind
+from droutey.db.models import ProviderKind as ModelProviderKind
 from droutey.proxy.accounting import Outcome
 from droutey.security.crypto import CredentialCipher, credential_hint
 from tests.conftest import LiveServer

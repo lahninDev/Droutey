@@ -25,7 +25,11 @@ def upgrade() -> None:
         sa.Column("source_url", sa.String(length=512), nullable=False),
         sa.Column("snapshot_date", sa.String(length=16), nullable=False),
         sa.Column("stale_notice", sa.Text(), nullable=False),
-        sa.Column("providers", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column(
+            "providers",
+            postgresql.JSONB(astext_type=sa.Text()).with_variant(sa.JSON(), "sqlite"),
+            nullable=False,
+        ),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("id = 1", name=op.f("ck_template_catalog_id_is_one")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_template_catalog")),

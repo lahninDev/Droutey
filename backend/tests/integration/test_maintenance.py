@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from droutey.config import Settings
 from droutey.db import session_factory
-from droutey.models import AdminSession, RequestLog, UsageCounter, UsagePeriod
+from droutey.db.models import AdminSession, RequestLog, UsageCounter, UsagePeriod
 from droutey.security.keys import hash_secret
 from droutey.services import maintenance
 from tests.conftest import FrozenClock, make_settings

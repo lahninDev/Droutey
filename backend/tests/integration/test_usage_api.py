@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import __version__, clock
-from droutey.models import KeyStatus, LocalKey, Provider, UsageCounter, UsagePeriod
+from droutey.db.models import KeyStatus, LocalKey, Provider, UsageCounter, UsagePeriod
 from droutey.proxy.registry import ActiveRequest
 from tests.conftest import FrozenClock, make_settings
 from tests.factories import make_key, make_provider, make_request_log
@@ -216,7 +216,7 @@ async def test_usage_summary_day_with_fixed_clock(
     provider_anthropic, provider_openai = seeded["providers"]
     key_alpha, key_beta, key_gamma, key_zero, key_revoked = seeded["keys"]
 
-    response = await admin_client.get("/api/usage/summary", params={"period": "day"})
+    response = await admin_client.get("/api/v1/usage/summary", params={"period": "day"})
     assert response.status_code == 200
     body = response.json()
     assert body == {
@@ -328,7 +328,7 @@ async def test_usage_summary_month_with_fixed_clock(
 ) -> None:
     await _seed_summary(db_session, frozen_clock)
 
-    response = await admin_client.get("/api/usage/summary", params={"period": "month"})
+    response = await admin_client.get("/api/v1/usage/summary", params={"period": "month"})
     assert response.status_code == 200
     body = response.json()
     assert body["period"] == "month"
@@ -361,7 +361,7 @@ async def test_usage_summary_empty_database(
     admin_client: httpx.AsyncClient,
     frozen_clock: FrozenClock,
 ) -> None:
-    day = await admin_client.get("/api/usage/summary", params={"period": "day"})
+    day = await admin_client.get("/api/v1/usage/summary", params={"period": "day"})
     assert day.status_code == 200
     assert day.json() == {
         "period": "day",
@@ -378,7 +378,7 @@ async def test_usage_summary_empty_database(
         "by_provider": [],
         "outcomes": _outcome_counts(),
     }
-    bad_period = await admin_client.get("/api/usage/summary", params={"period": "week"})
+    bad_period = await admin_client.get("/api/v1/usage/summary", params={"period": "week"})
     assert bad_period.status_code == 422
     assert bad_period.json()["error"]["code"] == "validation_error"
 
@@ -461,7 +461,7 @@ async def test_requests_pagination_newest_first_with_stable_cursor(
         params: dict[str, Any] = {"limit": 3}
         if cursor is not None:
             params["cursor"] = cursor
-        response = await admin_client.get("/api/requests", params=params)
+        response = await admin_client.get("/api/v1/requests", params=params)
         assert response.status_code == 200
         body = response.json()
         pages.append(body)
@@ -506,7 +506,7 @@ async def test_requests_pagination_newest_first_with_stable_cursor(
     assert unresolved["provider_name"] is None
     assert unresolved["estimated_cost"] is None
 
-    first_page = await admin_client.get("/api/requests", params={"limit": 2})
+    first_page = await admin_client.get("/api/v1/requests", params={"limit": 2})
     assert first_page.status_code == 200
     assert [item["id"] for item in first_page.json()["items"]] == [str(ids[6]), str(ids[5])]
     newer_id = uuid.UUID(int=999)
@@ -517,7 +517,7 @@ async def test_requests_pagination_newest_first_with_stable_cursor(
     )
     await db_session.commit()
     second_page = await admin_client.get(
-        "/api/requests",
+        "/api/v1/requests",
         params={"limit": 2, "cursor": first_page.json()["next_cursor"]},
     )
     assert second_page.status_code == 200
@@ -533,7 +533,7 @@ async def test_requests_filters(
     key_one, key_two = seeded["keys"]
     ids = seeded["ids"]
 
-    by_key = await admin_client.get("/api/requests", params={"key_id": str(key_one.id), "limit": 10})
+    by_key = await admin_client.get("/api/v1/requests", params={"key_id": str(key_one.id), "limit": 10})
     assert by_key.status_code == 200
     assert [item["id"] for item in by_key.json()["items"]] == [
         str(ids[4]),
@@ -542,7 +542,7 @@ async def test_requests_filters(
     ]
 
     by_provider = await admin_client.get(
-        "/api/requests", params={"provider_id": str(provider_two.id), "limit": 10}
+        "/api/v1/requests", params={"provider_id": str(provider_two.id), "limit": 10}
     )
     assert by_provider.status_code == 200
     assert [item["id"] for item in by_provider.json()["items"]] == [
@@ -551,7 +551,7 @@ async def test_requests_filters(
         str(ids[1]),
     ]
 
-    by_outcome = await admin_client.get("/api/requests", params={"outcome": "success", "limit": 10})
+    by_outcome = await admin_client.get("/api/v1/requests", params={"outcome": "success", "limit": 10})
     assert by_outcome.status_code == 200
     assert [item["id"] for item in by_outcome.json()["items"]] == [
         str(ids[3]),
@@ -560,25 +560,25 @@ async def test_requests_filters(
     ]
 
     combined = await admin_client.get(
-        "/api/requests",
+        "/api/v1/requests",
         params={"key_id": str(key_one.id), "outcome": "success", "limit": 10},
     )
     assert combined.status_code == 200
     assert [item["id"] for item in combined.json()["items"]] == [str(ids[2]), str(ids[0])]
 
     provider_and_outcome = await admin_client.get(
-        "/api/requests",
+        "/api/v1/requests",
         params={"provider_id": str(provider_one.id), "outcome": "rejected", "limit": 10},
     )
     assert provider_and_outcome.status_code == 200
     assert [item["id"] for item in provider_and_outcome.json()["items"]] == [str(ids[4])]
 
-    unknown = await admin_client.get("/api/requests", params={"key_id": str(uuid.uuid4()), "limit": 10})
+    unknown = await admin_client.get("/api/v1/requests", params={"key_id": str(uuid.uuid4()), "limit": 10})
     assert unknown.status_code == 200
     assert unknown.json() == {"items": [], "next_cursor": None}
 
     key_two_filtered = await admin_client.get(
-        "/api/requests", params={"key_id": str(key_two.id), "outcome": "rejected"}
+        "/api/v1/requests", params={"key_id": str(key_two.id), "outcome": "rejected"}
     )
     assert key_two_filtered.status_code == 200
     assert [item["id"] for item in key_two_filtered.json()["items"]] == [str(ids[1])]
@@ -589,7 +589,7 @@ async def test_requests_validation_and_auth(
     admin_client: httpx.AsyncClient,
     app: FastAPI,
 ) -> None:
-    bad_cursor = await admin_client.get("/api/requests", params={"cursor": "not-a-cursor"})
+    bad_cursor = await admin_client.get("/api/v1/requests", params={"cursor": "not-a-cursor"})
     assert bad_cursor.status_code == 422
     assert bad_cursor.json()["error"]["code"] == "validation_error"
 
@@ -600,17 +600,17 @@ async def test_requests_validation_and_auth(
         {"provider_id": "not-a-uuid"},
         {"outcome": "bogus"},
     ):
-        response = await admin_client.get("/api/requests", params=params)
+        response = await admin_client.get("/api/v1/requests", params=params)
         assert response.status_code == 422, params
         assert response.json()["error"]["code"] == "validation_error"
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as anonymous:
         for path in (
-            "/api/usage/summary?period=day",
-            "/api/requests",
-            "/api/active-requests",
-            "/api/meta",
+            "/api/v1/usage/summary?period=day",
+            "/api/v1/requests",
+            "/api/v1/active-requests",
+            "/api/v1/meta",
         ):
             response = await anonymous.get(path)
             assert response.status_code == 401, path
@@ -623,7 +623,7 @@ async def test_active_requests_snapshot_with_key_names(
     db_session: AsyncSession,
     frozen_clock: FrozenClock,
 ) -> None:
-    empty = await admin_client.get("/api/active-requests")
+    empty = await admin_client.get("/api/v1/active-requests")
     assert empty.status_code == 200
     assert empty.json() == []
 
@@ -657,7 +657,7 @@ async def test_active_requests_snapshot_with_key_names(
     )
     frozen_clock.advance(1.5)
 
-    response = await admin_client.get("/api/active-requests")
+    response = await admin_client.get("/api/v1/active-requests")
     assert response.status_code == 200
     assert response.json() == [
         {
@@ -683,7 +683,7 @@ async def test_active_requests_snapshot_with_key_names(
     ]
 
     registry.unregister(first_id)
-    remaining = await admin_client.get("/api/active-requests")
+    remaining = await admin_client.get("/api/v1/active-requests")
     assert remaining.status_code == 200
     assert [item["request_id"] for item in remaining.json()] == [str(second_id)]
 
@@ -692,7 +692,7 @@ async def test_meta_reports_version_settings_and_dropped_counter(
     admin_client: httpx.AsyncClient,
     app: FastAPI,
 ) -> None:
-    default = await admin_client.get("/api/meta")
+    default = await admin_client.get("/api/v1/meta")
     assert default.status_code == 200
     assert default.json() == {
         "version": __version__,
@@ -709,10 +709,10 @@ async def test_meta_reports_version_settings_and_dropped_counter(
         revoked_key_retention_days=0,
     )
     app.state.usage_recorder = SimpleNamespace(dropped=4)
-    suspended = await admin_client.patch("/api/settings", json={"proxy_enabled": False})
+    suspended = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": False})
     assert suspended.status_code == 200
 
-    updated = await admin_client.get("/api/meta")
+    updated = await admin_client.get("/api/v1/meta")
     assert updated.status_code == 200
     assert updated.json() == {
         "version": __version__,

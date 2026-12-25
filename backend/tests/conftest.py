@@ -19,7 +19,7 @@ from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -29,10 +29,10 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 from starlette.types import Receive, Scope, Send
 
-import droutey.models  # noqa: F401 - registers all tables on Base.metadata
+import droutey.db.models  # noqa: F401 - registers all tables on Base.metadata
 from droutey import clock
 from droutey.config import Settings, get_settings
-from droutey.db import Base
+from droutey.db import Base, create_sqlite_engine
 from droutey.main import create_app
 from tests.fakes.upstream import FakeUpstream
 
@@ -42,6 +42,7 @@ TEST_DATABASE_URL = os.environ.get(
     "DROUTEY_TEST_DATABASE_URL",
     "postgresql+asyncpg://droutey:droutey@127.0.0.1:5432/droutey_test",
 )
+TESTING_SQLITE = make_url(TEST_DATABASE_URL).get_backend_name() == "sqlite"
 TEST_ENCRYPTION_KEY = Fernet.generate_key().decode()
 
 
@@ -110,6 +111,12 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> FrozenClock:
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
+def make_test_engine() -> AsyncEngine:
+    if TESTING_SQLITE:
+        return create_sqlite_engine(TEST_DATABASE_URL)
+    return create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+
+
 @pytest.fixture(scope="session")
 def _migrated_database() -> None:
     """Build the schema once per test session with the real migrations."""
@@ -120,11 +127,15 @@ def _migrated_database() -> None:
 
 @pytest.fixture
 async def db_engine(_migrated_database: None) -> AsyncIterator[AsyncEngine]:
-    """A clean database per test: truncate everything, then re-seed router_settings."""
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-    tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+    """A clean database per test: empty every table, then re-seed router_settings."""
+    engine = make_test_engine()
     async with engine.begin() as connection:
-        await connection.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
+        if TESTING_SQLITE:
+            for table in reversed(Base.metadata.sorted_tables):
+                await connection.execute(table.delete())
+        else:
+            tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+            await connection.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
         await connection.execute(
             text(
                 "INSERT INTO router_settings (id, proxy_enabled, updated_at) "
@@ -158,7 +169,7 @@ async def admin_client(
     """A client on the running app whose cookie jar holds a valid admin session."""
     import anyio
 
-    from droutey.models import AdminCredential
+    from droutey.db.models import AdminCredential
     from droutey.security.passwords import hash_password
 
     now = clock.utcnow()
@@ -171,7 +182,7 @@ async def admin_client(
         credential.updated_at = now
     await db_session.commit()
 
-    response = await client.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+    response = await client.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
     assert response.status_code == 204
     yield client
 

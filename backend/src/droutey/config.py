@@ -15,6 +15,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 
+def _check_sqlite_url(url: str) -> None:
+    """Accept only a plain file path: the instance lock and WAL mode both need a real file (ADR-034)."""
+    prefix = "sqlite+aiosqlite:///"
+    path = url.removeprefix(prefix)
+    if not url.startswith(prefix):
+        raise ValueError(
+            "SQLite URLs need three slashes plus the path: sqlite+aiosqlite:////absolute/path.db"
+        )
+    if path in ("", ":memory:") or path.startswith("file:"):
+        raise ValueError(
+            "SQLite needs a database file path; in-memory databases and file: URIs are unsupported"
+        )
+    if "?" in path:
+        raise ValueError("SQLite URLs must not have query parameters")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="DROUTEY_",
@@ -25,7 +41,9 @@ class Settings(BaseSettings):
     )
 
     # Required
-    database_url: SecretStr = Field(description="postgresql+asyncpg://user:pass@host:5432/db")
+    database_url: SecretStr = Field(
+        description="postgresql+asyncpg://user:pass@host:5432/db or sqlite+aiosqlite:////absolute/path.db"
+    )
     encryption_key: SecretStr = Field(description="Fernet key used to encrypt upstream credentials")
 
     # Admin
@@ -52,8 +70,11 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _check_database_url(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().startswith("postgresql+asyncpg://"):
-            raise ValueError("must start with postgresql+asyncpg://")
+        url = value.get_secret_value()
+        if url.startswith("sqlite+aiosqlite:"):
+            _check_sqlite_url(url)
+        elif not url.startswith("postgresql+asyncpg://"):
+            raise ValueError("must start with postgresql+asyncpg:// or sqlite+aiosqlite:///")
         return value
 
     @field_validator("encryption_key")

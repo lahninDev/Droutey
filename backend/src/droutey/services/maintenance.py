@@ -8,15 +8,15 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, cast
+from typing import Final
 
-from sqlalchemy import delete
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from droutey import clock
 from droutey.config import Settings
-from droutey.models import AdminSession, AuditActor, RequestLog, UsageCounter
+from droutey.db.models import AuditActor
+from droutey.db.queries.auth import delete_expired_sessions
+from droutey.db.queries.usage import delete_counters_before, delete_request_logs_before
 from droutey.services import keys as keys_service
 
 logger = logging.getLogger(__name__)
@@ -33,10 +33,6 @@ class CleanupStats:
     revoked_keys: int = 0
 
 
-def _rowcount(result: Any) -> int:
-    return int(cast(CursorResult[Any], result).rowcount or 0)
-
-
 async def cleanup_retention(
     session: AsyncSession,
     *,
@@ -48,15 +44,9 @@ async def cleanup_retention(
     log_cutoff = now - timedelta(days=log_retention_days)
     counter_cutoff = now.astimezone(UTC).date() - timedelta(days=USAGE_COUNTER_RETENTION_DAYS)
 
-    request_logs = _rowcount(
-        await session.execute(delete(RequestLog).where(RequestLog.started_at < log_cutoff))
-    )
-    admin_sessions = _rowcount(
-        await session.execute(delete(AdminSession).where(AdminSession.expires_at <= now))
-    )
-    usage_counters = _rowcount(
-        await session.execute(delete(UsageCounter).where(UsageCounter.period_start < counter_cutoff))
-    )
+    request_logs = await delete_request_logs_before(session, log_cutoff)
+    admin_sessions = await delete_expired_sessions(session, now)
+    usage_counters = await delete_counters_before(session, counter_cutoff)
     revoked_keys = 0
     key_cutoff = keys_service.revoked_key_cutoff(now, revoked_key_retention_days)
     if key_cutoff is not None:

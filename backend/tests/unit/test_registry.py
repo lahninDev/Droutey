@@ -260,9 +260,9 @@ async def test_lifespan_creates_registry(app: FastAPI, monkeypatch: pytest.Monke
     async def fake_acquire(engine: object) -> FakeConnection:
         return FakeConnection()
 
-    monkeypatch.setattr("droutey.main.create_engine_from_settings", lambda settings: FakeEngine())
-    monkeypatch.setattr("droutey.main.session_factory", lambda engine: None)
-    monkeypatch.setattr("droutey.main.acquire_instance_lock", fake_acquire)
+    monkeypatch.setattr("droutey.lifespan.create_engine_from_settings", lambda settings: FakeEngine())
+    monkeypatch.setattr("droutey.lifespan.session_factory", lambda engine: None)
+    monkeypatch.setattr("droutey.lifespan.acquire_instance_lock", fake_acquire)
 
     async with app.router.lifespan_context(app):
         assert isinstance(app.state.registry, ActiveRequestRegistry)
@@ -289,3 +289,25 @@ async def test_dependency_aliases_read_app_state() -> None:
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
             response = await c.get("/_deps")
         assert response.json() == {"settings": True, "client": True, "registry": True}
+
+
+def test_aborted_since_reports_only_matching_later_stops() -> None:
+    registry = ActiveRequestRegistry()
+    key_id, provider_id = uuid4(), uuid4()
+    registry.abort_key(key_id, ErrorCode.KEY_DISABLED)
+    mark = registry.abort_mark()
+    assert (
+        registry.aborted_since(mark, key_id, provider_id) is None
+    )  # the earlier stop is already in the database
+
+    registry.abort_key(uuid4(), ErrorCode.KEY_REVOKED)
+    registry.abort_provider(uuid4(), ErrorCode.PROVIDER_DISABLED)
+    assert registry.aborted_since(mark, key_id, provider_id) is None
+
+    registry.abort_key(key_id, ErrorCode.KEY_REVOKED)
+    assert registry.aborted_since(mark, key_id, provider_id) is ErrorCode.KEY_REVOKED
+    registry.abort_provider(provider_id, ErrorCode.PROVIDER_DISABLED)
+    assert registry.aborted_since(mark, key_id, provider_id) is ErrorCode.PROVIDER_DISABLED
+    registry.abort_all(ErrorCode.ROUTER_SUSPENDED)
+    assert registry.aborted_since(mark, uuid4(), uuid4()) is ErrorCode.ROUTER_SUSPENDED
+    assert registry.aborted_since(registry.abort_mark(), key_id, provider_id) is None

@@ -6,7 +6,7 @@ Bundled offline fallback for the live template catalog; edit via `make update-te
 from decimal import Decimal
 from typing import Final
 
-from droutey.models import ProviderKind
+from droutey.db.models import ProviderKind
 from droutey.services.template_catalog import ModelTemplate, ProviderTemplate
 
 TEMPLATE_SNAPSHOT_DATE: Final = "2026-12-20"

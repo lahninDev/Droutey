@@ -49,7 +49,7 @@ describe("api client", () => {
     });
     const client = createApiClient({ baseUrl: "http://testserver", fetch: fetchMock });
 
-    const caught = await client.GET("/api/providers").catch((error: unknown) => error);
+    const caught = await client.GET("/api/v1/providers").catch((error: unknown) => error);
 
     expect(caught).toBeInstanceOf(ApiError);
     expect(caught).toMatchObject({
@@ -72,7 +72,7 @@ describe("api client", () => {
       onUnauthorized,
     });
 
-    await expect(client.GET("/api/settings")).rejects.toMatchObject({
+    await expect(client.GET("/api/v1/settings")).rejects.toMatchObject({
       status: 401,
       code: "unauthorized",
       message: "Authentication required.",
@@ -88,7 +88,7 @@ describe("api client", () => {
       },
     });
 
-    await expect(client.GET("/api/settings")).rejects.toMatchObject({
+    await expect(client.GET("/api/v1/settings")).rejects.toMatchObject({
       status: 0,
       code: "network_error",
       message: "Failed to fetch",

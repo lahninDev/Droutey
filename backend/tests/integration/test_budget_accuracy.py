@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from droutey.db import session_factory
+from droutey.db.models import RequestLog, UsageCounter, UsagePeriod
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import RequestLog, UsageCounter, UsagePeriod
 from droutey.proxy.accounting import Outcome, PendingUsage, UsageRecord, UsageRecorder
 from droutey.proxy.limits import check_budgets
 from tests.conftest import FrozenClock
@@ -77,13 +77,13 @@ async def test_burst_cannot_exceed_daily_request_limit_while_writer_is_stalled(
 async def test_request_reserved_and_released_during_the_db_read_is_counted(
     db_session: AsyncSession, frozen_clock: FrozenClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import droutey.proxy.limits as limits_module
+    import droutey.db.queries.usage as usage_queries
 
     provider = await make_provider(db_session)
     key, _ = await make_key(db_session, provider, daily_request_limit=1)
     await db_session.commit()
     pending = PendingUsage()
-    original = limits_module._load_usage
+    original = usage_queries.get_budget_totals
 
     async def slow_load(*args: object, **kwargs: object) -> object:
         result = await original(*args, **kwargs)  # type: ignore[arg-type]
@@ -93,7 +93,7 @@ async def test_request_reserved_and_released_during_the_db_read_is_counted(
         pending.release(rid)
         return result
 
-    monkeypatch.setattr(limits_module, "_load_usage", slow_load)
+    monkeypatch.setattr(usage_queries, "get_budget_totals", slow_load)
     with pytest.raises(DrouteyError) as exc_info:
         await check_budgets(db_session, _context(key, provider), frozen_clock.now, pending=pending)
     assert exc_info.value.code is ErrorCode.BUDGET_EXCEEDED

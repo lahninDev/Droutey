@@ -71,8 +71,8 @@ export function DesignPreviewPage() {
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
           <SectionCard title="Limits" icon={<IconGauge size={20} aria-hidden />}>
             <Stack gap="md">
-              <LimitBar label="hermes-adham · daily" used="1.42" limit="3.00" />
-              <LimitBar label="accoupal-dev · monthly" used="4.10" limit="5.00" />
+              <LimitBar label="hermes-agent · daily" used="1.42" limit="3.00" />
+              <LimitBar label="opencode · monthly" used="4.10" limit="5.00" />
               <LimitBar label="opencode · daily requests" used={1210} limit={1000} kind="count" />
               <LimitBar label="no limit (renders nothing)" used="1" limit={null} />
             </Stack>
@@ -101,7 +101,7 @@ export function DesignPreviewPage() {
                 <Table.Tr><Table.Th>Key</Table.Th><Table.Th>Model</Table.Th><Table.Th>Outcome</Table.Th><Table.Th ta="right">Cost</Table.Th></Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                <Table.Tr><Table.Td>hermes-adham</Table.Td><Table.Td><MonoText>gpt-4o-mini</MonoText></Table.Td><Table.Td><OutcomeBadge outcome="success" /></Table.Td><Table.Td ta="right"><MoneyText amount="0.000700" /></Table.Td></Table.Tr>
+                <Table.Tr><Table.Td>hermes-agent</Table.Td><Table.Td><MonoText>gpt-4o-mini</MonoText></Table.Td><Table.Td><OutcomeBadge outcome="success" /></Table.Td><Table.Td ta="right"><MoneyText amount="0.000700" /></Table.Td></Table.Tr>
                 <Table.Tr><Table.Td>opencode</Table.Td><Table.Td><MonoText>claude-sonnet-4-5</MonoText></Table.Td><Table.Td><OutcomeBadge outcome="upstream_timeout" /></Table.Td><Table.Td ta="right"><MoneyText amount="0.000500" /></Table.Td></Table.Tr>
               </Table.Tbody>
             </Table>

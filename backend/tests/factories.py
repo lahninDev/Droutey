@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
-from droutey.models import KeyStatus, LocalKey, ModelPrice, Provider, ProviderKind, RequestLog
+from droutey.db.models import KeyStatus, LocalKey, ModelPrice, Provider, ProviderKind, RequestLog
 from droutey.security.keys import generate_local_key, hash_secret, key_prefix
 
 

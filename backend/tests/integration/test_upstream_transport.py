@@ -11,7 +11,7 @@ import httpx
 import pytest
 from aiohttp import web
 
-from droutey.main import build_upstream_client, raise_open_file_limit
+from droutey.lifespan import build_upstream_client, raise_open_file_limit
 from tests.conftest import make_settings
 
 

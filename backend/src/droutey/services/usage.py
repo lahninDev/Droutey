@@ -1,4 +1,4 @@
-"""Read-side usage and activity queries (docs/API.md §3.7, ARCHITECTURE §5, §7.4).
+"""Usage summaries, time series and activity (docs/API.md §3.7, ARCHITECTURE §5, §7.4).
 
 Services never commit; routes own transactions.
 """
@@ -7,21 +7,17 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Final
+from typing import Final
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
-from droutey.models import (
-    KeyStatus,
-    LocalKey,
-    Provider,
-    RequestLog,
-    UsageCounter,
-    UsagePeriod,
-)
+from droutey.db.models import KeyStatus, UsageCounter, UsagePeriod
+from droutey.db.queries import usage as usage_queries
+from droutey.db.queries.keys import get_key_names, list_unrevoked_keys
+from droutey.db.queries.providers import list_providers
+from droutey.db.queries.usage import RequestLogView, TimeseriesTotals
 from droutey.proxy.accounting import Outcome
 from droutey.proxy.registry import ActiveRequestRegistry
 
@@ -74,13 +70,6 @@ class UsageSummaryData:
     by_key: list[KeyUsage]
     by_provider: list[ProviderUsage]
     outcomes: dict[str, int]
-
-
-@dataclass(frozen=True, slots=True)
-class RequestLogView:
-    log: RequestLog
-    key_name: str | None
-    provider_name: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,19 +130,6 @@ def _sum_counters(counters: list[UsageCounter]) -> UsageTotals:
 
 
 @dataclass(frozen=True, slots=True)
-class TimeseriesTotals:
-    requests: int = 0
-    success: int = 0
-    rejected: int = 0
-    failed: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cache_read_tokens: int = 0
-    cache_write_tokens: int = 0
-    estimated_cost: Decimal = _ZERO_COST
-
-
-@dataclass(frozen=True, slots=True)
 class TimeseriesPoint:
     start: datetime
     totals: TimeseriesTotals
@@ -180,39 +156,6 @@ def _timeseries_window(range_: UsageRange, now: datetime) -> tuple[str, timedelt
     return "day", timedelta(days=1), (7 if range_ is UsageRange.WEEK else 30), end
 
 
-def _timeseries_columns() -> list[Any]:
-    def tokens(column: Any) -> Any:
-        return func.coalesce(func.sum(column), 0)
-
-    return [
-        func.count().label("requests"),
-        func.count().filter(RequestLog.outcome == Outcome.SUCCESS.value).label("success"),
-        func.count().filter(RequestLog.outcome == Outcome.REJECTED.value).label("rejected"),
-        func.count()
-        .filter(RequestLog.outcome.notin_((Outcome.SUCCESS.value, Outcome.REJECTED.value)))
-        .label("failed"),
-        tokens(RequestLog.input_tokens).label("input_tokens"),
-        tokens(RequestLog.output_tokens).label("output_tokens"),
-        tokens(RequestLog.cache_read_tokens).label("cache_read_tokens"),
-        tokens(RequestLog.cache_write_tokens).label("cache_write_tokens"),
-        func.coalesce(func.sum(RequestLog.estimated_cost), _ZERO_COST).label("estimated_cost"),
-    ]
-
-
-def _totals_from_row(row: Any) -> TimeseriesTotals:
-    return TimeseriesTotals(
-        requests=int(row.requests),
-        success=int(row.success),
-        rejected=int(row.rejected),
-        failed=int(row.failed),
-        input_tokens=int(row.input_tokens),
-        output_tokens=int(row.output_tokens),
-        cache_read_tokens=int(row.cache_read_tokens),
-        cache_write_tokens=int(row.cache_write_tokens),
-        estimated_cost=Decimal(row.estimated_cost),
-    )
-
-
 async def get_usage_timeseries(
     session: AsyncSession,
     range_: UsageRange,
@@ -227,23 +170,16 @@ async def get_usage_timeseries(
     start = end - step * count
     previous_start = start - step * count
 
-    filters: list[Any] = []
-    if key_id is not None:
-        filters.append(RequestLog.local_key_id == key_id)
-    if provider_id is not None:
-        filters.append(RequestLog.provider_id == provider_id)
-
-    bucket_expr = func.date_trunc(unit, func.timezone("UTC", RequestLog.started_at)).label("bucket")
-    bucket_rows = (
-        await session.execute(
-            select(bucket_expr, *_timeseries_columns())
-            .where(RequestLog.started_at >= start, RequestLog.started_at < end, *filters)
-            .group_by(bucket_expr)
-        )
-    ).all()
-    by_bucket: dict[datetime, TimeseriesTotals] = {
-        row.bucket.replace(tzinfo=UTC): _totals_from_row(row) for row in bucket_rows
-    }
+    by_bucket = await usage_queries.get_log_totals_by_bucket(
+        session,
+        unit,
+        start=start,
+        end=end,
+        key_id=key_id,
+        provider_id=provider_id,
+        success=Outcome.SUCCESS.value,
+        rejected=Outcome.REJECTED.value,
+    )
     points = [
         TimeseriesPoint(start=bucket_start, totals=by_bucket.get(bucket_start, TimeseriesTotals()))
         for bucket_start in (start + step * index for index in range(count))
@@ -253,14 +189,15 @@ async def get_usage_timeseries(
     previous_complete = previous_start >= now.astimezone(UTC) - timedelta(days=retention_days)
     previous = TimeseriesTotals()
     if previous_complete:
-        previous_row = (
-            await session.execute(
-                select(*_timeseries_columns()).where(
-                    RequestLog.started_at >= previous_start, RequestLog.started_at < start, *filters
-                )
-            )
-        ).one()
-        previous = _totals_from_row(previous_row)
+        previous = await usage_queries.get_log_totals(
+            session,
+            start=previous_start,
+            end=start,
+            key_id=key_id,
+            provider_id=provider_id,
+            success=Outcome.SUCCESS.value,
+            rejected=Outcome.REJECTED.value,
+        )
 
     return UsageTimeseriesData(
         range=range_,
@@ -277,12 +214,7 @@ async def get_usage_summary(session: AsyncSession, period: UsagePeriod) -> Usage
     """Build the usage summary for the current UTC day or month."""
     period_start, start, end = _period_bounds(period, clock.utcnow())
 
-    counter_result = await session.execute(
-        select(UsageCounter, LocalKey.provider_id)
-        .join(LocalKey, UsageCounter.local_key_id == LocalKey.id)
-        .where(UsageCounter.period == period, UsageCounter.period_start == period_start)
-    )
-    counter_rows = counter_result.all()
+    counter_rows = await usage_queries.list_period_counters(session, period, period_start)
 
     counters_by_key: dict[UUID, UsageCounter] = {}
     counters_by_provider: dict[UUID, list[UsageCounter]] = {}
@@ -292,16 +224,8 @@ async def get_usage_summary(session: AsyncSession, period: UsagePeriod) -> Usage
         counters_by_provider.setdefault(row_provider_id, []).append(row_counter)
         all_counters.append(row_counter)
 
-    keys = list(
-        (
-            await session.scalars(
-                select(LocalKey)
-                .where(LocalKey.status != KeyStatus.REVOKED)
-                .order_by(LocalKey.name, LocalKey.id)
-            )
-        ).all()
-    )
-    providers = list((await session.scalars(select(Provider).order_by(Provider.name, Provider.id))).all())
+    keys = await list_unrevoked_keys(session)
+    providers = await list_providers(session)
 
     by_key: list[KeyUsage] = []
     for key in keys:
@@ -331,18 +255,14 @@ async def get_usage_summary(session: AsyncSession, period: UsagePeriod) -> Usage
             )
         )
 
-    outcome_result = await session.execute(
-        select(RequestLog.outcome, func.count())
-        .where(RequestLog.started_at >= start, RequestLog.started_at < end)
-        .group_by(RequestLog.outcome)
-    )
+    outcome_counts = await usage_queries.count_logs_by_outcome(session, start, end)
     outcomes: dict[str, int] = {name: 0 for name in OUTCOME_NAMES}
     extras: list[tuple[str, int]] = []
-    for outcome, count in outcome_result.all():
+    for outcome, count in outcome_counts.items():
         if outcome in outcomes:
-            outcomes[outcome] = int(count)
+            outcomes[outcome] = count
         else:
-            extras.append((outcome, int(count)))
+            extras.append((outcome, count))
     for outcome, count in sorted(extras):
         outcomes[outcome] = count
 
@@ -366,40 +286,20 @@ async def list_request_logs(
     outcome: Outcome | None = None,
 ) -> RequestLogPage:
     """Return one newest-first page of request logs with key and provider names."""
-    statement = (
-        select(RequestLog, LocalKey.name, Provider.name)
-        .outerjoin(LocalKey, RequestLog.local_key_id == LocalKey.id)
-        .outerjoin(Provider, RequestLog.provider_id == Provider.id)
+    rows = await usage_queries.list_request_logs(
+        session,
+        limit=limit + 1,
+        before=before,
+        key_id=key_id,
+        provider_id=provider_id,
+        outcome=outcome.value if outcome is not None else None,
     )
-    if before is not None:
-        cursor_at, cursor_id = before
-        statement = statement.where(
-            or_(
-                RequestLog.started_at < cursor_at,
-                and_(RequestLog.started_at == cursor_at, RequestLog.id < cursor_id),
-            )
-        )
-    if key_id is not None:
-        statement = statement.where(RequestLog.local_key_id == key_id)
-    if provider_id is not None:
-        statement = statement.where(RequestLog.provider_id == provider_id)
-    if outcome is not None:
-        statement = statement.where(RequestLog.outcome == outcome.value)
-    statement = statement.order_by(RequestLog.started_at.desc(), RequestLog.id.desc()).limit(limit + 1)
-
-    rows = (await session.execute(statement)).all()
-    page_rows = rows[:limit]
+    items = rows[:limit]
     next_cursor: tuple[datetime, UUID] | None = None
-    if len(rows) > limit and page_rows:
-        last_log = page_rows[-1][0]
+    if len(rows) > limit and items:
+        last_log = items[-1].log
         next_cursor = (last_log.started_at, last_log.id)
-    return RequestLogPage(
-        items=[
-            RequestLogView(log=log, key_name=key_name, provider_name=provider_name)
-            for log, key_name, provider_name in page_rows
-        ],
-        next_cursor=next_cursor,
-    )
+    return RequestLogPage(items=items, next_cursor=next_cursor)
 
 
 async def list_active_requests(
@@ -410,8 +310,7 @@ async def list_active_requests(
     if not infos:
         return []
     key_ids = {info.key_id for info in infos}
-    rows = (await session.execute(select(LocalKey.id, LocalKey.name).where(LocalKey.id.in_(key_ids)))).all()
-    names: dict[UUID, str] = {key_id: name for key_id, name in rows}
+    names = await get_key_names(session, key_ids)
     return [
         ActiveRequestView(
             request_id=info.request_id,

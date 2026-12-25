@@ -54,6 +54,31 @@ def test_database_url_must_use_asyncpg_and_is_not_echoed() -> None:
     assert "hunter2" not in str(exc_info.value)
 
 
+@pytest.mark.parametrize("path", ["/data/droutey.db", "droutey.db", "/data/with space.db"])
+def test_sqlite_file_urls_are_accepted(path: str) -> None:
+    url = f"sqlite+aiosqlite:///{path}"
+    assert make_settings(database_url=url).database_url.get_secret_value() == url
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("sqlite+aiosqlite://", "three slashes"),
+        ("sqlite+aiosqlite://data/droutey.db", "three slashes"),
+        ("sqlite+aiosqlite:///", "in-memory"),
+        ("sqlite+aiosqlite:///:memory:", "in-memory"),
+        ("sqlite+aiosqlite:///file::memory:?cache=shared&uri=true", "in-memory"),
+        ("sqlite+aiosqlite:///file:/data/droutey.db", "file: URIs"),
+        ("sqlite+aiosqlite:////data/droutey.db?mode=memory&uri=true", "query parameters"),
+        ("sqlite:////data/droutey.db", "must start with"),
+        ("sqlite+pysqlite:////data/droutey.db", "must start with"),
+    ],
+)
+def test_unsupported_sqlite_urls_are_rejected(url: str, message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        make_settings(database_url=url)
+
+
 def test_secrets_hidden_in_repr() -> None:
     s = make_settings(admin_password="correct-horse-battery")
     text = repr(s)

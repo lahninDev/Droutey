@@ -10,15 +10,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
+from droutey.db.models import KeyStatus, LocalKey, Provider
+from droutey.db.models import ProviderKind as ModelProviderKind
+from droutey.db.queries.auth import AuthRow
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import KeyStatus, LocalKey, Provider
-from droutey.models import ProviderKind as ModelProviderKind
 from droutey.providers.anthropic import COUNT_TOKENS, MESSAGES, AnthropicAdapter
 from droutey.providers.base import ProviderAdapter
 from droutey.providers.openai import CHAT_COMPLETIONS, MODELS, OpenAIAdapter
 from droutey.proxy.authz import (
     AuthContext,
-    AuthRow,
     KeyLimits,
     ProviderLimits,
     authenticate_and_authorize,

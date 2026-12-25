@@ -2,7 +2,7 @@
 
 **Route your tokens. Survive the drought.**
 
-> **Status: 1.0.1** — performance, reliability and security update. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **Status: 2.0.0** — security fixes, SQLite support and a versioned admin API. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 You hand Droutey your real LLM API key **once**. Every agent gets its own local `drt_…` key instead — so you can see who's
 spending what in real time, cap any agent's budget, and **cut off a runaway agent mid-stream**, without touching its config or
@@ -54,7 +54,7 @@ flowchart LR
   A[agent containers] -- "drt_ local key" --> D[Droutey]
   D -- "kill switch → provider → key → model/limits" --> D
   D -- "real credential" --> U[OpenAI / Anthropic-compatible API]
-  D --> P[(PostgreSQL)]
+  D --> P[(PostgreSQL or SQLite)]
 ```
 
 Requests are forwarded in the provider's own format. Droutey adds authorization and accounting, and does not translate
@@ -71,6 +71,41 @@ chmod 600 .env
 docker compose up -d
 # admin UI: http://127.0.0.1:8000
 ```
+
+### SQLite instead of PostgreSQL
+
+PostgreSQL is the default. To run one container with one data file and no database service, use the SQLite compose file
+with the same `.env` (the `POSTGRES_*` values are ignored):
+
+```bash
+docker compose -f docker-compose.sqlite.yml up -d
+```
+
+- The data lives in the `sqlite-data` volume, mounted at `/data`. The rest of the container filesystem is read-only, so
+  the database must stay on that volume. If you use a bind mount instead, make the directory writable for uid 10001.
+- Mount the whole directory, never only the `.db` file: SQLite keeps `droutey.db-wal` and `droutey.db-shm` next to it, and
+  Droutey keeps `droutey.db.lock`, which stops a second instance from using the same file.
+- Use a local disk. SQLite's WAL mode and the lock are not reliable on network filesystems such as NFS or SMB.
+- Outside Docker, set `DROUTEY_DATABASE_URL=sqlite+aiosqlite:////absolute/path/droutey.db` (four slashes) and run
+  `alembic upgrade head` before the first start. This needs Linux or macOS. In-memory databases are not supported.
+- There is no tool to move existing data between PostgreSQL and SQLite.
+- Already running the PostgreSQL setup? Both compose files use the project name `droutey`, so this command replaces the
+  running app with one that starts on an empty database. Your PostgreSQL data stays in the `pgdata` volume; run
+  `docker compose up -d` to switch back.
+
+Back up while Droutey runs. Do not copy `droutey.db` alone: recent commits may still be in the `-wal` file.
+
+```bash
+docker compose -f docker-compose.sqlite.yml exec droutey \
+  python -c "import sqlite3; sqlite3.connect('/data/droutey.db').execute(\"VACUUM INTO '/data/backup.db'\")"
+docker compose -f docker-compose.sqlite.yml cp droutey:/data/backup.db ./droutey-backup.db
+docker compose -f docker-compose.sqlite.yml exec droutey rm /data/backup.db
+```
+
+To restore, stop Droutey, delete `droutey.db-wal` and `droutey.db-shm`, replace `droutey.db` with the backup (owned by uid
+10001) and start again. Store `DROUTEY_ENCRYPTION_KEY` separately from the backups.
+
+### Connect an agent
 
 Connect an agent container by joining the `droutey_net` network and pointing it at Droutey:
 
@@ -103,7 +138,7 @@ Refresh the live catalog stored in the database from OpenCode using any of:
 
 - the **Refresh templates** button on the Providers page,
 - `droutey update-templates` (CLI, using the current `DROUTEY_DATABASE_URL`), or
-- `POST /api/templates/refresh` (admin API).
+- `POST /api/v1/templates/refresh` (admin API).
 
 Use `make update-templates` to refresh only the bundled offline fallback in the repository before a release. A
 scheduled/live refresh service remains post-0.1.0 work.
@@ -134,7 +169,8 @@ One Python process with a small footprint (measured on a developer machine again
 ```bash
 make test-unit   # backend unit tests
 make lint        # ruff + mypy + frontend lint/typecheck
-make check       # lint + tests + frontend tests + generated API types
+make test-sqlite # integration tests on a throwaway SQLite file (no database server needed)
+make check       # lint + tests on both databases + frontend tests + generated API types
 ```
 
 The test suite covers backend proxy/admin behavior, security, and frontend component flows.

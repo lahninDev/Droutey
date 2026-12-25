@@ -30,10 +30,10 @@ const fetchControl = vi.hoisted(() => {
     const request = input instanceof NativeRequest ? input : new NativeRequest(input, init);
     const path = new URL(request.url).pathname;
     state.calls.push({ method: request.method, path });
-    if (path === "/api/settings") {
+    if (path === "/api/v1/settings") {
       return json({ proxy_enabled: state.proxyEnabled, updated_at: "2026-12-20T00:00:00Z", aborted_requests: 0 });
     }
-    if (path === "/api/meta") {
+    if (path === "/api/v1/meta") {
       return json({
         version: "0.2.0",
         public_base_url: null,
@@ -42,7 +42,7 @@ const fetchControl = vi.hoisted(() => {
         log_retention_days: 30,
       });
     }
-    if (path === "/api/auth/logout") {
+    if (path === "/api/v1/auth/logout") {
       return json(null, 204);
     }
     return json({ error: { code: "not_found", message: "Not found" } }, 404);
@@ -124,10 +124,10 @@ describe("AppShell", () => {
     const logoutItem = await screen.findByText("Log out", {}, { timeout: 3000 });
     await user.click(logoutItem);
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
-    expect(fetchControl.calls.some((c) => c.method === "POST" && c.path === "/api/auth/logout")).toBe(true);
+    expect(fetchControl.calls.some((c) => c.method === "POST" && c.path === "/api/v1/auth/logout")).toBe(true);
   });
 
-  it("shows the version from /api/meta", async () => {
+  it("shows the version from /api/v1/meta", async () => {
     renderShell("/");
     expect(await screen.findByText("v0.2.0")).toBeInTheDocument();
   });

@@ -19,9 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from droutey import clock
 from droutey.config import Settings
-from droutey.errors import ErrorCode
-from droutey.main import create_app
-from droutey.models import (
+from droutey.db.models import (
     AdminCredential,
     KeyStatus,
     LocalKey,
@@ -29,12 +27,14 @@ from droutey.models import (
     RequestLog,
     UsageCounter,
 )
+from droutey.errors import ErrorCode
+from droutey.main import create_app
 from droutey.providers.registry import get_adapter
 from droutey.proxy.accounting import Outcome
 from droutey.security.crypto import CredentialCipher, credential_hint
 from droutey.security.keys import generate_local_key
 from droutey.security.passwords import hash_password
-from tests.conftest import ADMIN_TEST_PASSWORD, FrozenClock, make_settings
+from tests.conftest import ADMIN_TEST_PASSWORD, TESTING_SQLITE, FrozenClock, make_settings
 from tests.factories import make_key, make_provider
 
 UPSTREAM_CREDENTIAL = "sk-upstream-secret-scenario-value-9Qz2"
@@ -329,7 +329,7 @@ async def _login_admin(env: ScenarioEnv) -> None:
         credential.updated_at = now
     await env.db_session.commit()
 
-    response = await env.client.post("/api/auth/login", json={"password": ADMIN_TEST_PASSWORD})
+    response = await env.client.post("/api/v1/auth/login", json={"password": ADMIN_TEST_PASSWORD})
     assert response.status_code == 204
 
 
@@ -543,7 +543,7 @@ async def test_twenty_concurrent_streams_disable_one_key_aborts_only_its_streams
 
     disabled_key = pairs[1][0]
     disabled = await scenario_env.client.patch(
-        f"/api/keys/{disabled_key.id}",
+        f"/api/v1/keys/{disabled_key.id}",
         json={"status": "disabled"},
     )
     assert disabled.status_code == 200, disabled.text
@@ -636,7 +636,7 @@ async def test_kill_switch_aborts_all_streams_rejects_new_requests_and_resume_wo
         first_event=first_event,
     )
 
-    suspended = await scenario_env.client.patch("/api/settings", json={"proxy_enabled": False})
+    suspended = await scenario_env.client.patch("/api/v1/settings", json={"proxy_enabled": False})
     assert suspended.status_code == 200, suspended.text
     suspend_body = suspended.json()
     assert suspend_body["proxy_enabled"] is False
@@ -677,7 +677,7 @@ async def test_kill_switch_aborts_all_streams_rejects_new_requests_and_resume_wo
             assert rejected.json()["error"]["code"] == "router_suspended"
     assert scenario_env.upstream.call_count == 6
 
-    resumed = await scenario_env.client.patch("/api/settings", json={"proxy_enabled": True})
+    resumed = await scenario_env.client.patch("/api/v1/settings", json={"proxy_enabled": True})
     assert resumed.status_code == 200
     resume_body = resumed.json()
     assert resume_body["proxy_enabled"] is True
@@ -733,7 +733,9 @@ async def test_database_outage_fails_closed_with_503(
 
     original_factory = scenario_env.app.state.session_factory
     dead_engine = create_async_engine(
-        "postgresql+asyncpg://droutey:droutey@127.0.0.1:1/droutey_test",
+        "sqlite+aiosqlite:////nonexistent/droutey.db"
+        if TESTING_SQLITE
+        else "postgresql+asyncpg://droutey:droutey@127.0.0.1:1/droutey_test",
         poolclass=NullPool,
         connect_args={"timeout": 0.5},
     )
@@ -793,7 +795,7 @@ async def test_revoke_during_concurrent_bursts_blocks_everything_after_commit(
         "burst requests did not reach upstream",
     )
 
-    revoked = await scenario_env.client.post(f"/api/keys/{key.id}/revoke")
+    revoked = await scenario_env.client.post(f"/api/v1/keys/{key.id}/revoke")
     assert revoked.status_code == 200, revoked.text
     revoke_body = revoked.json()
     assert revoke_body["status"] == "revoked"
@@ -824,10 +826,10 @@ async def test_revoke_during_concurrent_bursts_blocks_everything_after_commit(
     assert scenario_env.upstream.sessions == []
     assert scenario_env.app.state.registry.snapshot() == []
 
-    rejected = await scenario_env.client.get("/api/keys/" + str(key.id))
+    rejected = await scenario_env.client.get("/api/v1/keys/" + str(key.id))
     assert rejected.status_code == 200
     assert rejected.json()["status"] == "revoked"
-    again = await scenario_env.client.post(f"/api/keys/{key.id}/revoke")
+    again = await scenario_env.client.post(f"/api/v1/keys/{key.id}/revoke")
     assert again.status_code == 200
     assert again.json()["aborted_requests"] == 0
 

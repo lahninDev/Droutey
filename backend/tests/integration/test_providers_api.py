@@ -14,12 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
+from droutey.db.models import AuditActor, AuditEvent, KeyStatus, Provider, RequestLog
 from droutey.errors import ErrorCode
-from droutey.models import AuditActor, AuditEvent, KeyStatus, Provider
 from droutey.proxy.registry import ActiveRequest
 from droutey.security.crypto import CredentialCipher
 from tests.conftest import TEST_ENCRYPTION_KEY, FrozenClock
-from tests.factories import make_key
+from tests.factories import make_key, make_request_log
 from tests.fakes.upstream import FakeUpstream
 
 OPENAI_CREDENTIAL = "sk-upstream-secret-value-x9Qz"
@@ -34,7 +34,7 @@ async def _create_provider(client: httpx.AsyncClient, **overrides: object) -> di
         "credential": OPENAI_CREDENTIAL,
     }
     payload.update(overrides)
-    response = await client.post("/api/providers", json=payload)
+    response = await client.post("/api/v1/providers", json=payload)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -73,7 +73,7 @@ async def test_create_provider_encrypts_credential_and_audits(
     credential = "sk-upstream-secret-value-x9Qz"
 
     response = await admin_client.post(
-        "/api/providers",
+        "/api/v1/providers",
         json={
             "name": "openai-main",
             "kind": "openai",
@@ -144,7 +144,7 @@ async def test_duplicate_provider_name_returns_409(
     second_secret = "sk-second-secret-value-5555"
 
     response = await admin_client.post(
-        "/api/providers",
+        "/api/v1/providers",
         json={
             "name": "duplicate",
             "kind": "openai",
@@ -186,7 +186,7 @@ async def test_list_providers_by_name_with_key_counts_and_get(
     )
     await db_session.commit()
 
-    response = await admin_client.get("/api/providers")
+    response = await admin_client.get("/api/v1/providers")
 
     assert response.status_code == 200
     items = response.json()
@@ -198,11 +198,11 @@ async def test_list_providers_by_name_with_key_counts_and_get(
     assert ANTHROPIC_CREDENTIAL not in caplog.text
     assert OPENAI_CREDENTIAL not in caplog.text
 
-    single = await admin_client.get(f"/api/providers/{zeta['id']}")
+    single = await admin_client.get(f"/api/v1/providers/{zeta['id']}")
     assert single.status_code == 200
     assert single.json() == zeta | {"key_count": 3}
 
-    missing = await admin_client.get(f"/api/providers/{uuid4()}")
+    missing = await admin_client.get(f"/api/v1/providers/{uuid4()}")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "not_found"
 
@@ -223,7 +223,7 @@ async def test_update_patch_semantics_null_clears_limits_and_audits(
     provider_id = created["id"]
 
     response = await admin_client.patch(
-        f"/api/providers/{provider_id}",
+        f"/api/v1/providers/{provider_id}",
         json={
             "name": "after",
             "base_url": "https://api.openai.com/v1/",
@@ -247,13 +247,13 @@ async def test_update_patch_semantics_null_clears_limits_and_audits(
     assert events[0].details["fields"] == ["daily_cost_limit", "name"]
     assert OPENAI_CREDENTIAL not in json.dumps(events[0].details)
 
-    unchanged = await admin_client.patch(f"/api/providers/{provider_id}", json={"enabled": True})
+    unchanged = await admin_client.patch(f"/api/v1/providers/{provider_id}", json={"enabled": True})
     assert unchanged.status_code == 200
     assert unchanged.json()["aborted_requests"] == 0
     assert len(await _audit_events(db_session, "provider.updated")) == 1
 
     base_url_change = await admin_client.patch(
-        f"/api/providers/{provider_id}",
+        f"/api/v1/providers/{provider_id}",
         json={"base_url": "https://example.test/v1/", "monthly_cost_limit": None},
     )
     assert base_url_change.status_code == 200
@@ -261,7 +261,11 @@ async def test_update_patch_semantics_null_clears_limits_and_audits(
     assert base_url_change.json()["monthly_cost_limit"] is None
     events = await _audit_events(db_session, "provider.updated")
     assert len(events) == 2
-    assert events[1].details["fields"] == ["base_url", "monthly_cost_limit"]
+    # Both events have the same frozen timestamp, so their order is unspecified.
+    assert sorted(event.details["fields"] for event in events) == [
+        ["base_url", "monthly_cost_limit"],
+        ["daily_cost_limit", "name"],
+    ]
     assert OPENAI_CREDENTIAL not in caplog.text
 
 
@@ -284,7 +288,7 @@ async def test_update_rejects_null_non_nullable_fields_immutable_kind_and_bad_va
         {"daily_cost_limit": "-1"},
         {"daily_cost_limit": "0.1234567"},
     ):
-        response = await admin_client.patch(f"/api/providers/{provider_id}", json=payload)
+        response = await admin_client.patch(f"/api/v1/providers/{provider_id}", json=payload)
         assert response.status_code == 422, (payload, response.text)
         assert response.json()["error"]["code"] == "validation_error"
         assert "user:password" not in response.text
@@ -303,7 +307,7 @@ async def test_update_existing_name_conflict_returns_409(
     first = await _create_provider(admin_client, name="first", credential=OPENAI_CREDENTIAL)
     await _create_provider(admin_client, name="second", credential=ANTHROPIC_CREDENTIAL)
 
-    response = await admin_client.patch(f"/api/providers/{first['id']}", json={"name": "second"})
+    response = await admin_client.patch(f"/api/v1/providers/{first['id']}", json={"name": "second"})
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "conflict"
@@ -327,7 +331,7 @@ async def test_disabling_provider_aborts_in_flight_requests(
     registry = app.state.registry
     registry.register(entry)
 
-    response = await admin_client.patch(f"/api/providers/{provider_id}", json={"enabled": False})
+    response = await admin_client.patch(f"/api/v1/providers/{provider_id}", json={"enabled": False})
 
     assert response.status_code == 200
     body = response.json()
@@ -340,11 +344,11 @@ async def test_disabling_provider_aborts_in_flight_requests(
     assert provider is not None
     assert provider.enabled is False
 
-    again = await admin_client.patch(f"/api/providers/{provider_id}", json={"enabled": False})
+    again = await admin_client.patch(f"/api/v1/providers/{provider_id}", json={"enabled": False})
     assert again.status_code == 200
     assert again.json()["aborted_requests"] == 0
 
-    enabled = await admin_client.patch(f"/api/providers/{provider_id}", json={"enabled": True})
+    enabled = await admin_client.patch(f"/api/v1/providers/{provider_id}", json={"enabled": True})
     assert enabled.status_code == 200
     assert enabled.json()["aborted_requests"] == 0
     assert entry.aborted is True
@@ -363,7 +367,7 @@ async def test_replace_credential_changes_hint_and_decrypts_to_new_value(
     caplog.set_level(logging.DEBUG)
 
     response = await admin_client.put(
-        f"/api/providers/{created['id']}/credential",
+        f"/api/v1/providers/{created['id']}/credential",
         json={"credential": new_credential},
     )
 
@@ -392,14 +396,14 @@ async def test_replace_credential_changes_hint_and_decrypts_to_new_value(
 
     for bad_credential in ("", "x" * 4097):
         bad = await admin_client.put(
-            f"/api/providers/{created['id']}/credential",
+            f"/api/v1/providers/{created['id']}/credential",
             json={"credential": bad_credential},
         )
         assert bad.status_code == 422
         assert bad.json()["error"]["code"] == "validation_error"
 
     missing = await admin_client.put(
-        f"/api/providers/{uuid4()}/credential", json={"credential": new_credential}
+        f"/api/v1/providers/{uuid4()}/credential", json={"credential": new_credential}
     )
     assert missing.status_code == 404
 
@@ -438,7 +442,7 @@ async def test_create_validation_rejects_bad_fields_without_echoing_secrets(
             "credential": secret,
         }
         payload.update(overrides)
-        response = await admin_client.post("/api/providers", json=payload)
+        response = await admin_client.post("/api/v1/providers", json=payload)
         assert response.status_code == 422, (overrides, response.text)
         assert response.json()["error"]["code"] == "validation_error"
         assert secret not in response.text
@@ -465,14 +469,14 @@ async def test_delete_provider_requires_no_keys_and_audits(
     )
     await db_session.commit()
 
-    conflict = await admin_client.delete(f"/api/providers/{used['id']}")
+    conflict = await admin_client.delete(f"/api/v1/providers/{used['id']}")
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "conflict"
     assert await _load_provider(db_session, used_provider.id) is not None
     assert await _audit_events(db_session, "provider.deleted") == []
 
     unused = await _create_provider(admin_client, name="unused", credential=ANTHROPIC_CREDENTIAL)
-    response = await admin_client.delete(f"/api/providers/{unused['id']}")
+    response = await admin_client.delete(f"/api/v1/providers/{unused['id']}")
 
     assert response.status_code == 204
     assert response.content == b""
@@ -484,17 +488,17 @@ async def test_delete_provider_requires_no_keys_and_audits(
     assert ANTHROPIC_CREDENTIAL not in json.dumps(events[0].details)
     assert ANTHROPIC_CREDENTIAL not in caplog.text
 
-    missing = await admin_client.delete(f"/api/providers/{uuid4()}")
+    missing = await admin_client.delete(f"/api/v1/providers/{uuid4()}")
     assert missing.status_code == 404
 
 
 async def test_provider_routes_require_admin_session(client: httpx.AsyncClient) -> None:
-    listing = await client.get("/api/providers")
+    listing = await client.get("/api/v1/providers")
     assert listing.status_code == 401
     assert listing.json()["error"]["code"] == "unauthorized"
 
     created = await client.post(
-        "/api/providers",
+        "/api/v1/providers",
         json={
             "name": "nope",
             "kind": "openai",
@@ -522,7 +526,7 @@ async def test_provider_connectivity_success_records_request(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 200
     body = response.json()
@@ -569,7 +573,7 @@ async def test_provider_connectivity_anthropic_works_when_disabled(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 200
     body = response.json()
@@ -599,7 +603,7 @@ async def test_provider_connectivity_upstream_401_returns_not_ok_without_body(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 200
     body = response.json()
@@ -626,7 +630,7 @@ async def test_provider_connectivity_connect_error(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 200
     body = response.json()
@@ -648,7 +652,7 @@ async def test_provider_connectivity_timeout(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 200
     body = response.json()
@@ -665,7 +669,7 @@ async def test_provider_connectivity_unknown_provider_and_decrypt_failure(
     db_session: AsyncSession,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    missing = await admin_client.post(f"/api/providers/{uuid4()}/test")
+    missing = await admin_client.post(f"/api/v1/providers/{uuid4()}/test")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "not_found"
 
@@ -681,7 +685,7 @@ async def test_provider_connectivity_unknown_provider_and_decrypt_failure(
         httpx.AsyncClient(transport=fake.transport()) as upstream_client,
         _injected_http_client(app, upstream_client),
     ):
-        response = await admin_client.post(f"/api/providers/{created['id']}/test")
+        response = await admin_client.post(f"/api/v1/providers/{created['id']}/test")
 
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
@@ -690,3 +694,18 @@ async def test_provider_connectivity_unknown_provider_and_decrypt_failure(
     assert corrupted not in response.text
     assert OPENAI_CREDENTIAL not in response.text
     assert OPENAI_CREDENTIAL not in caplog.text
+
+
+async def test_delete_provider_keeps_its_request_logs(
+    admin_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    created = await _create_provider(admin_client, name="used", credential=OPENAI_CREDENTIAL)
+    log = await make_request_log(db_session, provider_id=UUID(str(created["id"])))
+    await db_session.commit()
+
+    response = await admin_client.delete(f"/api/v1/providers/{created['id']}")
+
+    assert response.status_code == 204, response.text
+    provider_id = await db_session.scalar(select(RequestLog.provider_id).where(RequestLog.id == log.id))
+    assert provider_id is None
+    assert (await admin_client.get("/api/v1/requests")).json()["items"][0]["provider_name"] is None

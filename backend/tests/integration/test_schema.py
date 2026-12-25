@@ -6,7 +6,7 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
-from sqlalchemy import func, insert, select, text
+from sqlalchemy import func, insert, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -17,8 +17,7 @@ from droutey.db import (
     create_engine_from_settings,
     get_session,
 )
-from droutey.main import create_app
-from droutey.models import (
+from droutey.db.models import (
     AdminCredential,
     AuditActor,
     AuditEvent,
@@ -29,13 +28,14 @@ from droutey.models import (
     UsageCounter,
     UsagePeriod,
 )
+from droutey.main import create_app
 from tests.conftest import make_settings
 from tests.factories import make_key, make_price, make_provider, make_request_log
 
 
 async def test_schema_has_all_tables(db_session: AsyncSession) -> None:
-    result = await db_session.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
-    tables = {row[0] for row in result}
+    connection = await db_session.connection()
+    tables = set(await connection.run_sync(lambda sync: inspect(sync).get_table_names()))
     assert {
         "router_settings",
         "admin_credentials",
@@ -197,7 +197,7 @@ async def test_revoked_key_name_can_be_reused(db_session: AsyncSession) -> None:
     assert new_key.status is KeyStatus.ACTIVE
 
 
-async def test_advisory_lock_prevents_second_holder() -> None:
+async def test_instance_lock_prevents_second_holder() -> None:
     engine = create_engine_from_settings(make_settings())
     holder = await acquire_instance_lock(engine)
     try:
@@ -252,9 +252,9 @@ async def test_second_app_instance_exits_with_code_1(
         exit_codes.append(code)
         raise SystemExit(code)
 
-    monkeypatch.setattr("droutey.main.os._exit", fake_exit)
+    monkeypatch.setattr("droutey.lifespan.os._exit", fake_exit)
     second = create_app(make_settings())
-    with caplog.at_level(logging.ERROR, logger="droutey.main"), pytest.raises(SystemExit) as exc_info:
+    with caplog.at_level(logging.ERROR, logger="droutey.lifespan"), pytest.raises(SystemExit) as exc_info:
         async with second.router.lifespan_context(second):
             pass
     assert exc_info.value.code == 1

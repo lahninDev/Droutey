@@ -3,7 +3,8 @@ import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from droutey.errors import ERROR_STATUS, DrouteyError, ErrorCode, install_error_handlers
+from droutey.api.error_handlers import install_error_handlers
+from droutey.errors import ERROR_STATUS, DrouteyError, ErrorCode
 
 
 def test_every_code_has_a_status() -> None:

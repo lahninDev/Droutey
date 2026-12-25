@@ -35,7 +35,7 @@ class ActiveRequest:
 
 @dataclass(slots=True)
 class ActiveRequestInfo:
-    """Snapshot of an active request for GET /api/active-requests."""
+    """Snapshot of an active request for GET /api/v1/active-requests."""
 
     request_id: UUID
     key_id: UUID
@@ -55,6 +55,26 @@ class ActiveRequestRegistry:
 
     def __init__(self) -> None:
         self._requests: dict[UUID, ActiveRequest] = {}
+        # The latest abort per scope, numbered, for requests not registered yet. One small entry per id an
+        # admin has ever stopped, so it needs no cleanup.
+        self._abort_count = 0
+        self._last_abort_all: tuple[int, ErrorCode] | None = None
+        self._last_aborts: dict[UUID, tuple[int, ErrorCode]] = {}  # by key id or provider id
+
+    def abort_mark(self) -> int:
+        """Take this before reading authorization state, and pass it to ``aborted_since``."""
+        return self._abort_count
+
+    def aborted_since(self, mark: int, key_id: UUID, provider_id: UUID) -> ErrorCode | None:
+        """Why a request that is about to register must not start, or ``None``.
+
+        An admin stop can commit after the request read its authorization but before it registers. The
+        stop cannot see the request then, so the request has to see the stop.
+        """
+        for last in (self._last_abort_all, self._last_aborts.get(provider_id), self._last_aborts.get(key_id)):
+            if last is not None and last[0] > mark:
+                return last[1]
+        return None
 
     def register(self, entry: ActiveRequest) -> None:
         self._requests[entry.request_id] = entry
@@ -63,12 +83,18 @@ class ActiveRequestRegistry:
         self._requests.pop(request_id, None)
 
     def abort_all(self, reason: ErrorCode) -> int:
+        self._abort_count += 1
+        self._last_abort_all = (self._abort_count, reason)
         return self._abort_matching(lambda _: True, reason)
 
     def abort_provider(self, provider_id: UUID, reason: ErrorCode) -> int:
+        self._abort_count += 1
+        self._last_aborts[provider_id] = (self._abort_count, reason)
         return self._abort_matching(lambda entry: entry.provider_id == provider_id, reason)
 
     def abort_key(self, key_id: UUID, reason: ErrorCode) -> int:
+        self._abort_count += 1
+        self._last_aborts[key_id] = (self._abort_count, reason)
         return self._abort_matching(lambda entry: entry.key_id == key_id, reason)
 
     def snapshot(self) -> list[ActiveRequestInfo]:

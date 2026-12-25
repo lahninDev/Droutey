@@ -20,9 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import droutey.proxy.forwarder as forwarder_module
 from droutey.config import Settings
-from droutey.errors import ErrorCode
-from droutey.main import create_app
-from droutey.models import (
+from droutey.db.models import (
     KeyStatus,
     LocalKey,
     Provider,
@@ -31,7 +29,9 @@ from droutey.models import (
     UsageCounter,
     UsagePeriod,
 )
-from droutey.models import ProviderKind as ModelProviderKind
+from droutey.db.models import ProviderKind as ModelProviderKind
+from droutey.errors import ErrorCode
+from droutey.main import create_app
 from droutey.proxy.accounting import Outcome
 from droutey.security.crypto import CredentialCipher, credential_hint
 from tests.conftest import FrozenClock, make_settings

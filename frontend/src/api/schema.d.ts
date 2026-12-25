@@ -4,15 +4,18 @@
  */
 
 export interface paths {
-    "/api/active-requests": {
+    "/api/v1/active-requests": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Active Requests */
-        get: operations["list_active_requests_api_active_requests_get"];
+        /**
+         * List running requests
+         * @description Returns the requests that Droutey is forwarding to a provider right now.
+         */
+        get: operations["list_active_requests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -21,15 +24,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/audit-events": {
+    "/api/v1/audit-events": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Audit Events */
-        get: operations["list_audit_events_api_audit_events_get"];
+        /**
+         * List audit events
+         * @description Returns the audit log, newest first. It records actions such as changes to keys, providers, the password and the kill switch, and failed logins.
+         */
+        get: operations["list_audit_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38,93 +44,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Login */
-        post: operations["login_api_auth_login_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Logout */
-        post: operations["logout_api_auth_logout_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change Password */
-        post: operations["change_password_api_auth_password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Session Info */
-        get: operations["get_session_info_api_auth_session_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Keys */
-        get: operations["list_keys_api_keys_get"];
-        put?: never;
-        /** Create Key */
-        post: operations["create_key_api_keys_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/keys/purge-revoked": {
+    "/api/v1/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -134,39 +54,161 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Purge Revoked Keys
-         * @description Permanently delete every revoked key (ADR-030).
+         * Log in
+         * @description Checks the admin password and starts a session. This endpoint needs no session.
+         *
+         *     The session is stored in the `droutey_session` cookie. The cookie is `HttpOnly`, `SameSite=Strict` and limited to `/api`. It is also `Secure`, unless the server turns that off. A session lasts 12 hours by default, and using it does not extend it.
+         *
+         *     Failed logins are limited over a 5 minute window: 5 from one IP address, or 30 in total. At the limit, even the correct password is refused. The `Retry-After` header says how many seconds to wait. A successful login clears the count for that IP address, but not the total.
          */
-        post: operations["purge_revoked_keys_api_keys_purge_revoked_post"];
+        post: operations["login"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/keys/{key_id}": {
+    "/api/v1/auth/logout": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Key */
-        get: operations["get_key_api_keys__key_id__get"];
+        get?: never;
+        put?: never;
+        /**
+         * Log out
+         * @description Ends the current session and clears its cookie. Other sessions stay logged in.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the admin password
+         * @description Sets a new admin password. You must send the current one.
+         *
+         *     Every other session is ended. The session that makes this request stays logged in.
+         */
+        post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the current session
+         * @description Returns when the current session ends. Use it to check whether you are logged in.
+         */
+        get: operations["get_session_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List keys
+         * @description Returns every key, sorted by name. Revoked keys are left out unless you ask for them.
+         */
+        get: operations["list_keys"];
+        put?: never;
+        /**
+         * Create a key
+         * @description Creates an active key for one provider.
+         *
+         *     **The response is the only time the full secret is shown.** Droutey stores only a hash of it.
+         */
+        post: operations["create_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/keys/purge-revoked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete all revoked keys
+         * @description Permanently deletes every revoked key and its usage totals. Request logs are kept, without the key.
+         */
+        post: operations["purge_revoked_keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a key
+         * @description Returns one key, including a revoked one. The secret is never included.
+         */
+        get: operations["get_key"];
         put?: never;
         post?: never;
         /**
-         * Delete Key
-         * @description Permanently delete a revoked key; active or disabled keys must be revoked first (409).
+         * Delete a revoked key
+         * @description Permanently deletes a revoked key and its usage totals. Request logs are kept, without the key.
+         *
+         *     Revoke an active or disabled key first.
          */
-        delete: operations["delete_key_api_keys__key_id__delete"];
+        delete: operations["delete_key"];
         options?: never;
         head?: never;
-        /** Update Key */
-        patch: operations["update_key_api_keys__key_id__patch"];
+        /**
+         * Update a key
+         * @description Changes the fields you send. Disabling a key also stops its running requests.
+         *
+         *     A revoked key cannot be changed.
+         */
+        patch: operations["update_key"];
         trace?: never;
     };
-    "/api/keys/{key_id}/revoke": {
+    "/api/v1/keys/{key_id}/revoke": {
         parameters: {
             query?: never;
             header?: never;
@@ -175,23 +217,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke Key */
-        post: operations["revoke_key_api_keys__key_id__revoke_post"];
+        /**
+         * Revoke a key
+         * @description Permanently blocks the key and stops its running requests. This cannot be undone.
+         *
+         *     Revoking a key again changes nothing.
+         */
+        post: operations["revoke_key"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/meta": {
+    "/api/v1/meta": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Meta */
-        get: operations["get_meta_api_meta_get"];
+        /**
+         * Get server information
+         * @description Returns the version, some settings of this server and the state of the kill switch.
+         */
+        get: operations["get_meta"];
         put?: never;
         post?: never;
         delete?: never;
@@ -200,7 +250,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/prices/{price_id}": {
+    "/api/v1/prices/{price_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -210,52 +260,85 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Price */
-        delete: operations["delete_price_api_prices__price_id__delete"];
+        /**
+         * Delete a price
+         * @description Permanently deletes a price.
+         *
+         *     If no other pattern matches a model, its cost is unknown. Billable requests for that model are then refused when the key or provider has a cost limit.
+         */
+        delete: operations["delete_price"];
         options?: never;
         head?: never;
-        /** Update Price */
-        patch: operations["update_price_api_prices__price_id__patch"];
+        /**
+         * Update a price
+         * @description Changes the fields you send. Send `null` to remove a cache price. `model_pattern`, `input_per_mtok` and `output_per_mtok` cannot be `null`.
+         */
+        patch: operations["update_price"];
         trace?: never;
     };
-    "/api/providers": {
+    "/api/v1/providers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Providers */
-        get: operations["list_providers_api_providers_get"];
+        /**
+         * List providers
+         * @description Returns every provider, sorted by name. Disabled providers are included.
+         */
+        get: operations["list_providers"];
         put?: never;
-        /** Create Provider */
-        post: operations["create_provider_api_providers_post"];
+        /**
+         * Create a provider
+         * @description Adds an upstream service. The credential is stored encrypted and is never returned.
+         *
+         *     Droutey does not contact the provider here. Use the test endpoint to check the connection.
+         *
+         *     `base_url` must be an `http` or `https` URL with a host. It cannot contain spaces, a user name, a password, a query or a fragment. Link-local IP addresses are rejected, but local and private addresses are allowed. Trailing slashes are removed.
+         *
+         *     These rules are the same for every kind, but the paths added to `base_url` differ. For `openai`, Droutey adds paths such as `/models`, so the URL usually ends in `/v1`. For `anthropic`, it adds paths such as `/v1/models`, so leave `/v1` out.
+         */
+        post: operations["create_provider"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/providers/{provider_id}": {
+    "/api/v1/providers/{provider_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Provider */
-        get: operations["get_provider_api_providers__provider_id__get"];
+        /**
+         * Get a provider
+         * @description Returns one provider. The credential is never included, only a short hint.
+         */
+        get: operations["get_provider"];
         put?: never;
         post?: never;
-        /** Delete Provider */
-        delete: operations["delete_provider_api_providers__provider_id__delete"];
+        /**
+         * Delete a provider
+         * @description Permanently deletes a provider and its model prices. Request logs are kept, without the provider.
+         *
+         *     A provider that still has keys cannot be deleted. Revoked keys count too, so delete them first.
+         */
+        delete: operations["delete_provider"];
         options?: never;
         head?: never;
-        /** Update Provider */
-        patch: operations["update_provider_api_providers__provider_id__patch"];
+        /**
+         * Update a provider
+         * @description Changes the fields you send. Send `null` to remove a cost limit. `name`, `base_url` and `enabled` cannot be `null`. The kind cannot be changed.
+         *
+         *     Disabling a provider stops its running requests. New requests from its keys are refused until you enable it again. The keys themselves are not changed.
+         */
+        patch: operations["update_provider"];
         trace?: never;
     };
-    "/api/providers/{provider_id}/credential": {
+    "/api/v1/providers/{provider_id}/credential": {
         parameters: {
             query?: never;
             header?: never;
@@ -263,8 +346,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace Credential */
-        put: operations["replace_credential_api_providers__provider_id__credential_put"];
+        /**
+         * Replace a provider's credential
+         * @description Stores a new upstream credential in place of the old one. It is stored encrypted and is never returned.
+         *
+         *     The new credential is not checked here. Use the test endpoint to check it.
+         */
+        put: operations["replace_credential"];
         post?: never;
         delete?: never;
         options?: never;
@@ -272,67 +360,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/providers/{provider_id}/prices": {
+    "/api/v1/providers/{provider_id}/prices": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Prices */
-        get: operations["list_prices_api_providers__provider_id__prices_get"];
+        /**
+         * List a provider's prices
+         * @description Returns every price of one provider, sorted by model pattern.
+         */
+        get: operations["list_prices"];
         put?: never;
-        /** Create Price */
-        post: operations["create_price_api_providers__provider_id__prices_post"];
+        /**
+         * Create a price
+         * @description Adds a price for one model, or for all models that match a pattern. Each provider can use a pattern only once.
+         *
+         *     Amounts are in USD per million tokens. Send them as strings, not numbers. If a cache price is `null`, those cache tokens are charged at the input price.
+         */
+        post: operations["create_price"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/providers/{provider_id}/prices/resolve": {
+    "/api/v1/providers/{provider_id}/prices/resolve": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Resolve Price */
-        get: operations["resolve_price_api_providers__provider_id__prices_resolve_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/providers/{provider_id}/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Test Provider */
-        post: operations["test_provider_api_providers__provider_id__test_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Requests */
-        get: operations["list_requests_api_requests_get"];
+        /**
+         * Find the price for a model
+         * @description Shows which of the provider's prices applies to a model name.
+         *
+         *     A pattern equal to the model name wins. Otherwise Droutey looks at patterns that contain `*`, `?` or `[`. `*` matches any text, `?` matches one character and `[...]` matches one character from a set. Matching is case-sensitive. The longest matching pattern wins. If two are equally long, the one that sorts first wins.
+         */
+        get: operations["resolve_price"];
         put?: never;
         post?: never;
         delete?: never;
@@ -341,42 +408,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Settings */
-        get: operations["get_settings_api_settings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Settings */
-        patch: operations["update_settings_api_settings_patch"];
-        trace?: never;
-    };
-    "/api/templates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Templates */
-        get: operations["get_templates_api_templates_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/templates/refresh": {
+    "/api/v1/providers/{provider_id}/test": {
         parameters: {
             query?: never;
             header?: never;
@@ -385,23 +417,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh Templates */
-        post: operations["refresh_templates_api_templates_refresh_post"];
+        /**
+         * Test a provider's connection
+         * @description Sends one request for the provider's model list, using the stored credential. It waits up to 10 seconds and does not retry. It also works for a disabled provider.
+         *
+         *     A failed test is not an API error. The response has status 200 and `ok` set to `false`.
+         */
+        post: operations["test_provider"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/usage/summary": {
+    "/api/v1/requests": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Usage Summary */
-        get: operations["get_usage_summary_api_usage_summary_get"];
+        /**
+         * List requests
+         * @description Returns logged proxy requests, newest first, including rejected and failed ones. Filters can be combined.
+         *
+         *     A request is logged after it ends, so it can take a moment to appear. Old logs are deleted after `log_retention_days` (see the server information).
+         */
+        get: operations["list_requests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -410,15 +452,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/usage/timeseries": {
+    "/api/v1/settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Usage Timeseries */
-        get: operations["get_usage_timeseries_api_usage_timeseries_get"];
+        /**
+         * Get the settings
+         * @description Returns whether the proxy is on.
+         */
+        get: operations["get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Turn the proxy on or off
+         * @description This is the kill switch. While the proxy is off, it forwards no requests.
+         *
+         *     **Turning it off also stops all running requests.** Sending the current value changes nothing.
+         */
+        patch: operations["update_settings"];
+        trace?: never;
+    };
+    "/api/v1/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the templates
+         * @description Returns the provider templates with their models and prices.
+         *
+         *     This is the catalog saved by the last refresh. If none was saved, it is the copy that ships with Droutey. This request does not contact models.dev.
+         */
+        get: operations["get_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh the templates
+         * @description Downloads the latest catalog from OpenCode's models.dev, saves it and returns it. For each provider, it keeps up to 6 of the newest suitable models.
+         *
+         *     If the download fails or the data cannot be used, nothing changes. The templates you had are still returned by the get endpoint.
+         */
+        post: operations["refresh_templates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the usage summary
+         * @description Shows usage for the current UTC day or month, in total, per key and per provider.
+         *
+         *     `totals`, `by_key` and `by_provider` count only billable requests (chat completions and messages) that were sent to a provider, including ones that then failed. `outcomes` counts every logged request, including rejected ones, so the numbers can differ.
+         *
+         *     `outcomes` comes from request logs, which are only kept for a limited number of days.
+         */
+        get: operations["get_usage_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage/timeseries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get usage over time
+         * @description Returns usage in hourly or daily buckets, aligned to UTC. The last bucket is the current hour or day, which is not over yet.
+         *
+         *     It is built from request logs, so it counts every logged request, including rejected ones. Its `requests` can therefore be higher than in the usage summary.
+         *
+         *     It also returns totals for the period of the same length just before, to compare with. A key or provider id that does not exist gives zeros, not an error.
+         */
+        get: operations["get_usage_timeseries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -435,10 +578,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Healthz
-         * @description Liveness: the process is up. Never touches the database.
+         * Check that the process is up
+         * @description Always answers while the process runs. It does not check the database.
          */
-        get: operations["healthz_healthz_get"];
+        get: operations["healthz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -455,10 +598,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Readyz
-         * @description Readiness: SELECT 1 must succeed within 2 s (ARCHITECTURE §12).
+         * Check that the app can serve requests
+         * @description Runs a small database query, with a limit of 2 seconds.
          */
-        get: operations["readyz_readyz_get"];
+        get: operations["readyz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -473,182 +616,463 @@ export interface components {
     schemas: {
         /** ActiveRequestOut */
         ActiveRequestOut: {
-            /** Age Ms */
+            /**
+             * Age Ms
+             * @description How long the request has been running, in milliseconds.
+             * @example 5400
+             */
             age_ms: number;
             /**
              * Key Id
              * Format: uuid
+             * @description The key that made the request.
              */
             key_id: string;
-            /** Key Name */
+            /**
+             * Key Name
+             * @description Name of that key. `null` if it no longer exists.
+             * @example hermes-agent
+             */
             key_name: string | null;
-            /** Model */
+            /**
+             * Model
+             * @description The model named in the request. `null` if the request names none.
+             * @example claude-sonnet-4-5
+             */
             model: string | null;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider the request is sent to.
              */
             provider_id: string;
             /**
              * Request Id
              * Format: uuid
+             * @description The request's id. Its log entry gets the same id.
              */
             request_id: string;
-            /** Started At */
+            /**
+             * Started At
+             * @description When Droutey received this request.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             started_at: string;
-            /** Stream */
+            /**
+             * Stream
+             * @description Whether the request asked for a streamed answer.
+             * @example true
+             */
             stream: boolean;
         };
         /** AuditEventOut */
         AuditEventOut: {
-            /** Action */
+            /**
+             * Action
+             * @description What happened.
+             * @example key.created
+             */
             action: string;
-            /** Actor */
+            /**
+             * Actor
+             * @description Who did it: `admin` (through this API), `cli` (command line) or `system` (Droutey itself, including failed logins).
+             * @example admin
+             */
             actor: string;
-            /** At */
+            /**
+             * At
+             * @description When it happened.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             at: string;
-            /** Details */
+            /**
+             * Details
+             * @description Extra facts that depend on the action. Never holds secrets. Can be empty.
+             * @example {
+             *       "fields": [
+             *         "rpm_limit"
+             *       ]
+             *     }
+             */
             details: {
                 [key: string]: unknown;
             };
             /**
              * Id
              * Format: uuid
+             * @description The event's id.
              */
             id: string;
-            /** Target Id */
+            /**
+             * Target Id
+             * @description Id of the affected item. `null` when there is no single item.
+             */
             target_id: string | null;
-            /** Target Type */
+            /**
+             * Target Type
+             * @description Kind of thing affected, such as `key`, `provider` or `router`. `null` if none.
+             * @example key
+             */
             target_type: string | null;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
+        /** ErrorBody */
+        ErrorBody: {
+            /** @description Stable, machine-readable code. */
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Details
+             * @description One entry per invalid field. Only on validation errors.
+             */
+            details?: components["schemas"]["ErrorDetail"][] | null;
+            /**
+             * Message
+             * @description Explanation for a person. The wording may change.
+             */
+            message: string;
+        };
+        /**
+         * ErrorCode
+         * @enum {string}
+         */
+        ErrorCode: "missing_api_key" | "invalid_api_key" | "key_revoked" | "key_expired" | "router_suspended" | "provider_disabled" | "key_disabled" | "model_not_allowed" | "budget_exceeded" | "price_unknown" | "rate_limited" | "concurrency_limited" | "invalid_request" | "not_found" | "method_not_allowed" | "request_too_large" | "upstream_unreachable" | "upstream_timeout" | "deadline_exceeded" | "stream_interrupted" | "service_unavailable" | "internal_error" | "unauthorized" | "invalid_credentials" | "too_many_login_attempts" | "forbidden_origin" | "conflict" | "unsupported_media_type" | "validation_error";
+        /** ErrorDetail */
+        ErrorDetail: {
+            /**
+             * Loc
+             * @description Where the problem is.
+             * @example [
+             *       "body",
+             *       "name"
+             *     ]
+             */
+            loc: (string | number)[];
+            /**
+             * Msg
+             * @description What is wrong with it.
+             * @example Field required
+             */
+            msg: string;
+        };
+        /**
+         * ErrorResponse
+         * @description The body of every admin API error.
+         */
+        ErrorResponse: {
+            /** @description What went wrong. */
+            error: components["schemas"]["ErrorBody"];
+        };
+        /** HealthOut */
+        HealthOut: {
+            /**
+             * Status
+             * @description `unavailable` comes with status 503.
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
         };
         /** KeyCreate */
         KeyCreate: {
-            /** Allowed Models */
+            /**
+             * Allowed Models
+             * @description Models the key may use. `*` matches any text. An empty list allows every model.
+             * @example [
+             *       "claude-sonnet-*"
+             *     ]
+             */
             allowed_models?: string[];
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit?: number | string | null;
-            /** Daily Request Limit */
+            /**
+             * Daily Request Limit
+             * @description Requests allowed per UTC day. `null` means no limit.
+             * @example 1000
+             */
             daily_request_limit?: number | null;
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the key stops working. It must be in the future. `null` means never.
+             * @example 2027-06-30T00:00:00Z
+             */
             expires_at?: string | null;
-            /** Max Concurrency */
+            /**
+             * Max Concurrency
+             * @description Requests allowed at the same time. `null` means no limit.
+             * @example 2
+             */
             max_concurrency?: number | null;
-            /** Max Request Seconds */
+            /**
+             * Max Request Seconds
+             * @description Longest time one request may take, in seconds. `null` means no limit.
+             * @example 600
+             */
             max_request_seconds?: number | null;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit?: number | string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example hermes-agent
+             */
             name: string;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider this key sends requests to. It cannot be changed later.
              */
             provider_id: string;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests allowed per minute. `null` means no limit.
+             * @example 30
+             */
             rpm_limit?: number | null;
         };
         /** KeyCreatedOut */
         KeyCreatedOut: {
+            /** @description The new key. */
             key: components["schemas"]["KeyOut"];
-            /** Secret */
+            /**
+             * Secret
+             * @description The full key. It is shown only once and cannot be recovered.
+             * @example drt_8kQ2xYz1…
+             */
             secret: string;
         };
         /** KeyMutationOut */
         KeyMutationOut: {
             /**
              * Aborted Requests
+             * @description Running requests that this change stopped.
              * @default 0
+             * @example 0
              */
             aborted_requests: number;
-            /** Allowed Models */
+            /**
+             * Allowed Models
+             * @description Models the key may use. `*` matches any text. An empty list allows every model.
+             * @example [
+             *       "claude-sonnet-*"
+             *     ]
+             */
             allowed_models: string[];
-            /** Created At */
+            /**
+             * Created At
+             * @description When the key was created.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             created_at: string;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit: string | null;
-            /** Daily Request Limit */
+            /**
+             * Daily Request Limit
+             * @description Requests allowed per UTC day. `null` means no limit.
+             * @example 1000
+             */
             daily_request_limit: number | null;
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the key stops working. `null` means never.
+             * @example 2027-06-30T00:00:00.000Z
+             */
             expires_at: string | null;
             /**
              * Id
              * Format: uuid
+             * @description The key's id.
              */
             id: string;
-            /** Key Prefix */
+            /**
+             * Key Prefix
+             * @description Start of the secret, to recognise the key.
+             * @example drt_8kQ2xYz1
+             */
             key_prefix: string;
-            /** Last Used At */
+            /**
+             * Last Used At
+             * @description When the key last made a request. `null` means never.
+             * @example 2026-12-20T08:15:00.000Z
+             */
             last_used_at: string | null;
-            /** Max Concurrency */
+            /**
+             * Max Concurrency
+             * @description Requests allowed at the same time. `null` means no limit.
+             * @example 2
+             */
             max_concurrency: number | null;
-            /** Max Request Seconds */
+            /**
+             * Max Request Seconds
+             * @description Longest time one request may take, in seconds. `null` means no limit.
+             * @example 600
+             */
             max_request_seconds: number | null;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit: string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example hermes-agent
+             */
             name: string;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider this key sends requests to.
              */
             provider_id: string;
-            /** Provider Name */
+            /**
+             * Provider Name
+             * @description The provider's name.
+             * @example anthropic-main
+             */
             provider_name: string;
-            /** Revoked At */
+            /**
+             * Revoked At
+             * @description When the key was revoked. `null` means it is not revoked.
+             */
             revoked_at: string | null;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests allowed per minute. `null` means no limit.
+             * @example 30
+             */
             rpm_limit: number | null;
+            /**
+             * @description `disabled` can be undone. `revoked` is permanent.
+             * @example active
+             */
             status: components["schemas"]["KeyStatus"];
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the key was last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /** KeyOut */
         KeyOut: {
-            /** Allowed Models */
+            /**
+             * Allowed Models
+             * @description Models the key may use. `*` matches any text. An empty list allows every model.
+             * @example [
+             *       "claude-sonnet-*"
+             *     ]
+             */
             allowed_models: string[];
-            /** Created At */
+            /**
+             * Created At
+             * @description When the key was created.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             created_at: string;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit: string | null;
-            /** Daily Request Limit */
+            /**
+             * Daily Request Limit
+             * @description Requests allowed per UTC day. `null` means no limit.
+             * @example 1000
+             */
             daily_request_limit: number | null;
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the key stops working. `null` means never.
+             * @example 2027-06-30T00:00:00.000Z
+             */
             expires_at: string | null;
             /**
              * Id
              * Format: uuid
+             * @description The key's id.
              */
             id: string;
-            /** Key Prefix */
+            /**
+             * Key Prefix
+             * @description Start of the secret, to recognise the key.
+             * @example drt_8kQ2xYz1
+             */
             key_prefix: string;
-            /** Last Used At */
+            /**
+             * Last Used At
+             * @description When the key last made a request. `null` means never.
+             * @example 2026-12-20T08:15:00.000Z
+             */
             last_used_at: string | null;
-            /** Max Concurrency */
+            /**
+             * Max Concurrency
+             * @description Requests allowed at the same time. `null` means no limit.
+             * @example 2
+             */
             max_concurrency: number | null;
-            /** Max Request Seconds */
+            /**
+             * Max Request Seconds
+             * @description Longest time one request may take, in seconds. `null` means no limit.
+             * @example 600
+             */
             max_request_seconds: number | null;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit: string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example hermes-agent
+             */
             name: string;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider this key sends requests to.
              */
             provider_id: string;
-            /** Provider Name */
+            /**
+             * Provider Name
+             * @description The provider's name.
+             * @example anthropic-main
+             */
             provider_name: string;
-            /** Revoked At */
+            /**
+             * Revoked At
+             * @description When the key was revoked. `null` means it is not revoked.
+             */
             revoked_at: string | null;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests allowed per minute. `null` means no limit.
+             * @example 30
+             */
             rpm_limit: number | null;
+            /**
+             * @description `disabled` can be undone. `revoked` is permanent.
+             * @example active
+             */
             status: components["schemas"]["KeyStatus"];
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the key was last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /**
@@ -658,64 +1082,165 @@ export interface components {
         KeyStatus: "active" | "disabled" | "revoked";
         /** KeyUpdate */
         KeyUpdate: {
-            /** Allowed Models */
+            /**
+             * Allowed Models
+             * @description Models the key may use. `*` matches any text. An empty list allows every model.
+             * @example [
+             *       "claude-sonnet-*"
+             *     ]
+             */
             allowed_models?: string[] | null;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit?: number | string | null;
-            /** Daily Request Limit */
+            /**
+             * Daily Request Limit
+             * @description Requests allowed per UTC day. `null` means no limit.
+             * @example 1000
+             */
             daily_request_limit?: number | null;
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the key stops working. A past time expires it now. `null` means never.
+             * @example 2027-06-30T00:00:00Z
+             */
             expires_at?: string | null;
-            /** Max Concurrency */
+            /**
+             * Max Concurrency
+             * @description Requests allowed at the same time. `null` means no limit.
+             * @example 2
+             */
             max_concurrency?: number | null;
-            /** Max Request Seconds */
+            /**
+             * Max Request Seconds
+             * @description Longest time one request may take, in seconds. `null` means no limit.
+             * @example 600
+             */
             max_request_seconds?: number | null;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit?: number | string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example hermes-agent
+             */
             name?: string | null;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests allowed per minute. `null` means no limit.
+             * @example 30
+             */
             rpm_limit?: number | null;
-            /** Status */
+            /**
+             * Status
+             * @description Enable or disable the key. To revoke it, use the revoke endpoint.
+             * @example disabled
+             */
             status?: ("active" | "disabled") | null;
         };
         /** LoginRequest */
         LoginRequest: {
-            /** Password */
+            /**
+             * Password
+             * @description The admin password.
+             */
             password: string;
         };
         /** MetaOut */
         MetaOut: {
-            /** Dropped Usage Records */
+            /**
+             * Dropped Usage Records
+             * @description Usage records lost because the write queue was full, since the server started.
+             * @example 0
+             */
             dropped_usage_records: number;
-            /** Log Retention Days */
+            /**
+             * Log Retention Days
+             * @description Request logs older than this many days are deleted.
+             * @example 30
+             */
             log_retention_days: number;
-            /** Proxy Enabled */
+            /**
+             * Proxy Enabled
+             * @description `false` when the kill switch has turned the proxy off.
+             * @example true
+             */
             proxy_enabled: boolean;
-            /** Public Base Url */
+            /**
+             * Public Base Url
+             * @description Public address of this server, from `DROUTEY_PUBLIC_BASE_URL`. `null` if not set.
+             * @example https://droutey.example.com
+             */
             public_base_url: string | null;
-            /** Revoked Key Retention Days */
+            /**
+             * Revoked Key Retention Days
+             * @description Revoked keys are deleted this many days after being revoked. `0` means they are kept.
+             * @example 30
+             */
             revoked_key_retention_days: number;
-            /** Version */
+            /**
+             * Version
+             * @description Droutey version.
+             * @example 1.0.1
+             */
             version: string;
         };
         /** ModelTemplateOut */
         ModelTemplateOut: {
-            /** Cache Read Per Mtok */
+            /**
+             * Cache Read Per Mtok
+             * @description USD per million tokens read from cache. `null` means the catalog gives none.
+             * @example 0.300000
+             */
             cache_read_per_mtok: string | null;
-            /** Cache Write Per Mtok */
+            /**
+             * Cache Write Per Mtok
+             * @description USD per million tokens written to cache. `null` means the catalog gives none.
+             * @example 3.750000
+             */
             cache_write_per_mtok: string | null;
-            /** Context Window */
+            /**
+             * Context Window
+             * @description Context size in tokens. `null` means the catalog gives none.
+             * @example 200000
+             */
             context_window: number | null;
-            /** Id */
+            /**
+             * Id
+             * @description The model's id in the catalog.
+             * @example claude-sonnet-5-6
+             */
             id: string;
-            /** Input Per Mtok */
+            /**
+             * Input Per Mtok
+             * @description USD per million input tokens.
+             * @example 3.000000
+             */
             input_per_mtok: string;
-            /** Max Output Tokens */
+            /**
+             * Max Output Tokens
+             * @description Most tokens in one response. `null` means the catalog gives none.
+             * @example 64000
+             */
             max_output_tokens: number | null;
-            /** Name */
+            /**
+             * Name
+             * @description Display name of the model.
+             * @example Claude Sonnet 5.6
+             */
             name: string;
-            /** Output Per Mtok */
+            /**
+             * Output Per Mtok
+             * @description USD per million output tokens.
+             * @example 15.000000
+             */
             output_per_mtok: string;
         };
         /**
@@ -726,100 +1251,218 @@ export interface components {
         Outcome: "success" | "upstream_error" | "rejected" | "upstream_unreachable" | "upstream_timeout" | "stream_interrupted" | "client_disconnected" | "aborted" | "deadline_exceeded" | "internal_error";
         /** Page[AuditEventOut] */
         Page_AuditEventOut_: {
-            /** Items */
+            /**
+             * Items
+             * @description The entries of this page, newest first.
+             */
             items: components["schemas"]["AuditEventOut"][];
-            /** Next Cursor */
+            /**
+             * Next Cursor
+             * @description Pass it as `cursor` to get the next page. `null` means this is the last page.
+             */
             next_cursor: string | null;
         };
         /** Page[RequestLogOut] */
         Page_RequestLogOut_: {
-            /** Items */
+            /**
+             * Items
+             * @description The entries of this page, newest first.
+             */
             items: components["schemas"]["RequestLogOut"][];
-            /** Next Cursor */
+            /**
+             * Next Cursor
+             * @description Pass it as `cursor` to get the next page. `null` means this is the last page.
+             */
             next_cursor: string | null;
         };
         /** PasswordChangeRequest */
         PasswordChangeRequest: {
-            /** Current Password */
+            /**
+             * Current Password
+             * @description The password in use now.
+             */
             current_password: string;
-            /** New Password */
+            /**
+             * New Password
+             * @description The new password, 12 to 256 characters.
+             */
             new_password: string;
         };
         /** PriceCreate */
         PriceCreate: {
-            /** Cache Read Per Mtok */
+            /**
+             * Cache Read Per Mtok
+             * @description Price in USD per million tokens read from cache. `null` means the input price is used.
+             * @example 0.300000
+             */
             cache_read_per_mtok?: string | null;
-            /** Cache Write Per Mtok */
+            /**
+             * Cache Write Per Mtok
+             * @description Price in USD per million tokens written to cache. `null` means the input price is used.
+             * @example 3.750000
+             */
             cache_write_per_mtok?: string | null;
-            /** Input Per Mtok */
+            /**
+             * Input Per Mtok
+             * @description Price in USD per million input tokens.
+             * @example 3.000000
+             */
             input_per_mtok: string;
-            /** Model Pattern */
+            /**
+             * Model Pattern
+             * @description A model name, or a pattern with `*`, `?` or `[...]`.
+             * @example claude-sonnet-*
+             */
             model_pattern: string;
-            /** Output Per Mtok */
+            /**
+             * Output Per Mtok
+             * @description Price in USD per million output tokens.
+             * @example 15.000000
+             */
             output_per_mtok: string;
         };
         /** PriceOut */
         PriceOut: {
-            /** Cache Read Per Mtok */
+            /**
+             * Cache Read Per Mtok
+             * @description Price in USD per million tokens read from cache. `null` means the input price is used.
+             * @example 0.300000
+             */
             cache_read_per_mtok: string | null;
-            /** Cache Write Per Mtok */
+            /**
+             * Cache Write Per Mtok
+             * @description Price in USD per million tokens written to cache. `null` means the input price is used.
+             * @example 3.750000
+             */
             cache_write_per_mtok: string | null;
-            /** Created At */
+            /**
+             * Created At
+             * @description When the price was created.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             created_at: string;
             /**
              * Id
              * Format: uuid
+             * @description The price's id.
              */
             id: string;
-            /** Input Per Mtok */
+            /**
+             * Input Per Mtok
+             * @description Price in USD per million input tokens.
+             * @example 3.000000
+             */
             input_per_mtok: string;
-            /** Model Pattern */
+            /**
+             * Model Pattern
+             * @description A model name, or a pattern with `*`, `?` or `[...]`.
+             * @example claude-sonnet-*
+             */
             model_pattern: string;
-            /** Output Per Mtok */
+            /**
+             * Output Per Mtok
+             * @description Price in USD per million output tokens.
+             * @example 15.000000
+             */
             output_per_mtok: string;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider this price belongs to.
              */
             provider_id: string;
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the price was last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /** PriceUpdate */
         PriceUpdate: {
-            /** Cache Read Per Mtok */
+            /**
+             * Cache Read Per Mtok
+             * @description Price in USD per million tokens read from cache. `null` means the input price is used.
+             * @example 0.300000
+             */
             cache_read_per_mtok?: string | null;
-            /** Cache Write Per Mtok */
+            /**
+             * Cache Write Per Mtok
+             * @description Price in USD per million tokens written to cache. `null` means the input price is used.
+             * @example 3.750000
+             */
             cache_write_per_mtok?: string | null;
-            /** Input Per Mtok */
+            /**
+             * Input Per Mtok
+             * @description Price in USD per million input tokens.
+             * @example 3.000000
+             */
             input_per_mtok?: string | null;
-            /** Model Pattern */
+            /**
+             * Model Pattern
+             * @description A model name, or a pattern with `*`, `?` or `[...]`.
+             * @example claude-sonnet-*
+             */
             model_pattern?: string | null;
-            /** Output Per Mtok */
+            /**
+             * Output Per Mtok
+             * @description Price in USD per million output tokens.
+             * @example 15.000000
+             */
             output_per_mtok?: string | null;
         };
         /** ProviderCreate */
         ProviderCreate: {
-            /** Base Url */
+            /**
+             * Base Url
+             * @description Address of the upstream API, without the endpoint path.
+             * @example https://api.anthropic.com
+             */
             base_url: string;
-            /** Credential */
+            /**
+             * Credential
+             * @description The upstream API key. It is stored encrypted and never returned.
+             * @example your-provider-api-key
+             */
             credential: string;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day for this provider. `null` means no limit.
+             * @example 20.000000
+             */
             daily_cost_limit?: number | string | null;
             /**
              * Enabled
+             * @description Whether the provider's keys may send requests.
              * @default true
+             * @example true
              */
             enabled: boolean;
+            /**
+             * @description Which API the provider speaks: `openai` or `anthropic`.
+             * @example anthropic
+             */
             kind: components["schemas"]["ProviderKind"];
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month for this provider. `null` means no limit.
+             * @example 300.000000
+             */
             monthly_cost_limit?: number | string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example anthropic-main
+             */
             name: string;
         };
         /** ProviderCredentialUpdate */
         ProviderCredentialUpdate: {
-            /** Credential */
+            /**
+             * Credential
+             * @description The upstream API key. It is stored encrypted and never returned.
+             * @example your-provider-api-key
+             */
             credential: string;
         };
         /**
@@ -829,252 +1472,608 @@ export interface components {
         ProviderKind: "openai" | "anthropic";
         /** ProviderOut */
         ProviderOut: {
-            /** Base Url */
+            /**
+             * Base Url
+             * @description Address of the upstream API, without the endpoint path.
+             * @example https://api.anthropic.com
+             */
             base_url: string;
-            /** Created At */
+            /**
+             * Created At
+             * @description When the provider was created.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             created_at: string;
-            /** Credential Hint */
+            /**
+             * Credential Hint
+             * @description The last four characters of the credential after `…`. Only `…` if it is shorter than 12 characters.
+             * @example …a1B2
+             */
             credential_hint: string;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day for this provider. `null` means no limit.
+             * @example 20.000000
+             */
             daily_cost_limit: string | null;
-            /** Enabled */
+            /**
+             * Enabled
+             * @description Whether the provider's keys may send requests.
+             * @example true
+             */
             enabled: boolean;
             /**
              * Id
              * Format: uuid
+             * @description The provider's id.
              */
             id: string;
-            /** Key Count */
+            /**
+             * Key Count
+             * @description How many keys belong to this provider, revoked ones included.
+             * @example 3
+             */
             key_count: number;
+            /**
+             * @description Which API the provider speaks: `openai` or `anthropic`.
+             * @example anthropic
+             */
             kind: components["schemas"]["ProviderKind"];
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month for this provider. `null` means no limit.
+             * @example 300.000000
+             */
             monthly_cost_limit: string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example anthropic-main
+             */
             name: string;
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the provider was last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /** ProviderPatchOut */
         ProviderPatchOut: {
-            /** Aborted Requests */
+            /**
+             * Aborted Requests
+             * @description Running requests that this change stopped.
+             * @example 0
+             */
             aborted_requests: number;
-            /** Base Url */
+            /**
+             * Base Url
+             * @description Address of the upstream API, without the endpoint path.
+             * @example https://api.anthropic.com
+             */
             base_url: string;
-            /** Created At */
+            /**
+             * Created At
+             * @description When the provider was created.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             created_at: string;
-            /** Credential Hint */
+            /**
+             * Credential Hint
+             * @description The last four characters of the credential after `…`. Only `…` if it is shorter than 12 characters.
+             * @example …a1B2
+             */
             credential_hint: string;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day for this provider. `null` means no limit.
+             * @example 20.000000
+             */
             daily_cost_limit: string | null;
-            /** Enabled */
+            /**
+             * Enabled
+             * @description Whether the provider's keys may send requests.
+             * @example true
+             */
             enabled: boolean;
             /**
              * Id
              * Format: uuid
+             * @description The provider's id.
              */
             id: string;
-            /** Key Count */
+            /**
+             * Key Count
+             * @description How many keys belong to this provider, revoked ones included.
+             * @example 3
+             */
             key_count: number;
+            /**
+             * @description Which API the provider speaks: `openai` or `anthropic`.
+             * @example anthropic
+             */
             kind: components["schemas"]["ProviderKind"];
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month for this provider. `null` means no limit.
+             * @example 300.000000
+             */
             monthly_cost_limit: string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example anthropic-main
+             */
             name: string;
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the provider was last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /** ProviderTemplateOut */
         ProviderTemplateOut: {
-            /** Base Url */
+            /**
+             * Base Url
+             * @description Address of the provider's API.
+             * @example https://api.anthropic.com
+             */
             base_url: string;
-            /** Docs Url */
+            /**
+             * Docs Url
+             * @description The provider's documentation page.
+             * @example https://docs.anthropic.com/en/docs/about-claude/models
+             */
             docs_url: string;
-            /** Id */
+            /**
+             * Id
+             * @description The template's id.
+             * @example anthropic
+             */
             id: string;
+            /**
+             * @description Which API style the provider speaks.
+             * @example anthropic
+             */
             kind: components["schemas"]["ProviderKind"];
-            /** Models */
+            /**
+             * Models
+             * @description Suggested models for this provider.
+             */
             models: components["schemas"]["ModelTemplateOut"][];
-            /** Name */
+            /**
+             * Name
+             * @description Display name of the provider.
+             * @example Anthropic
+             */
             name: string;
         };
         /** ProviderTestOut */
         ProviderTestOut: {
-            /** Latency Ms */
+            /**
+             * Latency Ms
+             * @description How long the request took, in milliseconds.
+             * @example 240
+             */
             latency_ms: number;
-            /** Message */
+            /**
+             * Message
+             * @description Short result for a person.
+             * @example Upstream connection successful.
+             */
             message: string;
-            /** Model Count */
+            /**
+             * Model Count
+             * @description Number of models in the reply. `null` if the test failed or there was no model list.
+             * @example 12
+             */
             model_count: number | null;
-            /** Ok */
+            /**
+             * Ok
+             * @description Whether the provider answered with a success status.
+             * @example true
+             */
             ok: boolean;
-            /** Upstream Status */
+            /**
+             * Upstream Status
+             * @description HTTP status from the provider. `null` if no response arrived.
+             * @example 200
+             */
             upstream_status: number | null;
         };
         /** ProviderUpdate */
         ProviderUpdate: {
-            /** Base Url */
+            /**
+             * Base Url
+             * @description Address of the upstream API, without the endpoint path.
+             * @example https://api.anthropic.com
+             */
             base_url?: string | null;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description Budget in USD per UTC day for this provider. `null` means no limit.
+             * @example 20.000000
+             */
             daily_cost_limit?: number | string | null;
-            /** Enabled */
+            /**
+             * Enabled
+             * @description Whether the provider's keys may send requests.
+             * @example true
+             */
             enabled?: boolean | null;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description Budget in USD per UTC month for this provider. `null` means no limit.
+             * @example 300.000000
+             */
             monthly_cost_limit?: number | string | null;
-            /** Name */
+            /**
+             * Name
+             * @description Unique name. Lowercase letters, digits and hyphens.
+             * @example anthropic-main
+             */
             name?: string | null;
         };
         /** PurgeRevokedOut */
         PurgeRevokedOut: {
-            /** Deleted */
+            /**
+             * Deleted
+             * @description How many keys were deleted.
+             * @example 3
+             */
             deleted: number;
         };
         /** RequestLogOut */
         RequestLogOut: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Tokens this request read from the provider's cache. `null` if not reported.
+             * @example 800
+             */
             cache_read_tokens: number | null;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Tokens this request wrote to the provider's cache. `null` if not reported.
+             * @example 120
+             */
             cache_write_tokens: number | null;
-            /** Client Ip */
+            /**
+             * Client Ip
+             * @description Network address the request came from, if known.
+             * @example 127.0.0.1
+             */
             client_ip: string | null;
-            /** Duration Ms */
+            /**
+             * Duration Ms
+             * @description Time from receiving the request to finishing it, in milliseconds.
+             * @example 2350
+             */
             duration_ms: number | null;
-            /** Endpoint */
+            /**
+             * Endpoint
+             * @description The proxy endpoint called. `null` if the key or the endpoint was not recognised.
+             * @example anthropic.messages
+             */
             endpoint: string | null;
-            /** Error Code */
+            /**
+             * Error Code
+             * @description Droutey's error code. `null` if Droutey reported no error, also when a provider's error was passed on.
+             * @example rate_limited
+             */
             error_code: string | null;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD from the model's price. `null` if there is no price or no token counts.
+             * @example 0.004100
+             */
             estimated_cost: string | null;
-            /** Http Status */
+            /**
+             * Http Status
+             * @description Status code sent to the client. A stream that fails after starting keeps 200.
+             * @example 200
+             */
             http_status: number | null;
             /**
              * Id
              * Format: uuid
+             * @description The request's id.
              */
             id: string;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens of this request, not counting cached ones. `null` if not reported.
+             * @example 1520
+             */
             input_tokens: number | null;
-            /** Key Id */
+            /**
+             * Key Id
+             * @description The key used. `null` if no known key was recognised, or the key was deleted.
+             */
             key_id: string | null;
-            /** Key Name */
+            /**
+             * Key Name
+             * @description The key's current name. `null` when `key_id` is `null`.
+             * @example hermes-agent
+             */
             key_name: string | null;
-            /** Model */
+            /**
+             * Model
+             * @description The model named in the request, cut to 128 characters. `null` if none was read.
+             * @example claude-sonnet-4-5
+             */
             model: string | null;
-            /** Outcome */
+            /**
+             * Outcome
+             * @description How the request ended. `success`: a 2xx answer from the provider was passed on to the end. `rejected`: Droutey refused the request. Other values are failures.
+             * @example success
+             */
             outcome: string;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens of this request. `null` if not reported.
+             * @example 310
+             */
             output_tokens: number | null;
-            /** Provider Id */
+            /**
+             * Provider Id
+             * @description The key's provider. `null` if no known key was recognised.
+             */
             provider_id: string | null;
-            /** Provider Name */
+            /**
+             * Provider Name
+             * @description The provider's current name. `null` when `provider_id` is `null`.
+             * @example anthropic-main
+             */
             provider_name: string | null;
-            /** Started At */
+            /**
+             * Started At
+             * @description When Droutey received the request.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             started_at: string;
-            /** Stream */
+            /**
+             * Stream
+             * @description `true` for a streamed request. Requests refused by key or access checks show `false`.
+             * @example true
+             */
             stream: boolean;
-            /** Ttfb Ms */
+            /**
+             * Ttfb Ms
+             * @description Time until the first piece of a streamed answer, in milliseconds. `null` when nothing was streamed.
+             * @example 420
+             */
             ttfb_ms: number | null;
-            /** Upstream Status */
+            /**
+             * Upstream Status
+             * @description Status code the provider answered with. `null` if no answer was received.
+             * @example 200
+             */
             upstream_status: number | null;
-            /** Usage Complete */
+            /**
+             * Usage Complete
+             * @description `true` when the final answer or usage report was read: an OpenAI answer with a `usage` object, an Anthropic JSON answer, or an Anthropic stream that reached its end. When `false`, token counts and cost may be missing or partial.
+             * @example true
+             */
             usage_complete: boolean;
         };
         /** ResolvedPriceOut */
         ResolvedPriceOut: {
-            /** Model */
+            /**
+             * Model
+             * @description The model name you asked about.
+             * @example claude-sonnet-4-5
+             */
             model: string;
+            /** @description The price that applies. `null` if no pattern matches. */
             price: components["schemas"]["PriceOut"] | null;
         };
         /** SessionOut */
         SessionOut: {
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the session ends.
+             * @example 2026-12-17T22:30:00.000Z
+             */
             expires_at: string;
         };
         /** SettingsOut */
         SettingsOut: {
             /**
              * Aborted Requests
+             * @description Running requests that this call stopped. Always 0 when reading.
              * @default 0
+             * @example 0
              */
             aborted_requests: number;
-            /** Proxy Enabled */
+            /**
+             * Proxy Enabled
+             * @description Whether the proxy is on.
+             * @example true
+             */
             proxy_enabled: boolean;
-            /** Updated At */
+            /**
+             * Updated At
+             * @description When the settings were last changed.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             updated_at: string;
         };
         /** SettingsUpdate */
         SettingsUpdate: {
-            /** Proxy Enabled */
+            /**
+             * Proxy Enabled
+             * @description `false` turns the proxy off and stops all running requests. `true` turns it on.
+             * @example false
+             */
             proxy_enabled: boolean;
         };
         /** TemplatesOut */
         TemplatesOut: {
-            /** Providers */
+            /**
+             * Providers
+             * @description The provider templates.
+             */
             providers: components["schemas"]["ProviderTemplateOut"][];
-            /** Snapshot Date */
+            /**
+             * Snapshot Date
+             * @description Date of this copy of the catalog.
+             * @example 2026-12-20
+             */
             snapshot_date: string;
-            /** Source */
+            /**
+             * Source
+             * @description Name of the catalog the templates come from.
+             * @example OpenCode models.dev catalog
+             */
             source: string;
-            /** Source Url */
+            /**
+             * Source Url
+             * @description Address of that catalog.
+             * @example https://models.dev/api.json
+             */
             source_url: string;
-            /** Stale Notice */
+            /**
+             * Stale Notice
+             * @description Warning to show with the templates: prices may be out of date or unofficial.
+             */
             stale_notice: string;
         };
         /** UsageByKeyOut */
         UsageByKeyOut: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Input tokens read from the provider's cache by this key in the period.
+             * @example 8000
+             */
             cache_read_tokens: number;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Input tokens written to the provider's cache by this key in the period.
+             * @example 1200
+             */
             cache_write_tokens: number;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description The key's budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit: string | null;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD by this key in the period, from the model prices. Requests without a known price add nothing.
+             * @example 0.412000
+             */
             estimated_cost: string;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens used by this key in the period, not counting cached ones.
+             * @example 15230
+             */
             input_tokens: number;
             /**
              * Key Id
              * Format: uuid
+             * @description The key's id.
              */
             key_id: string;
-            /** Key Name */
+            /**
+             * Key Name
+             * @description The key's name.
+             * @example hermes-agent
+             */
             key_name: string;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description The key's budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit: string | null;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens produced by this key in the period.
+             * @example 4210
+             */
             output_tokens: number;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider the key belongs to.
              */
             provider_id: string;
-            /** Requests */
+            /**
+             * Requests
+             * @description Billable requests sent to a provider by this key in the period.
+             * @example 120
+             */
             requests: number;
+            /**
+             * @description The key's current status. Revoked keys are not listed.
+             * @example active
+             */
             status: components["schemas"]["KeyStatus"];
         };
         /** UsageByProviderOut */
         UsageByProviderOut: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Input tokens read from the provider's cache through this provider in the period.
+             * @example 8000
+             */
             cache_read_tokens: number;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Input tokens written to the provider's cache through this provider in the period.
+             * @example 1200
+             */
             cache_write_tokens: number;
-            /** Daily Cost Limit */
+            /**
+             * Daily Cost Limit
+             * @description The provider's budget in USD per UTC day. `null` means no limit.
+             * @example 5.000000
+             */
             daily_cost_limit: string | null;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD through this provider in the period, from the model prices. Requests without a known price add nothing.
+             * @example 0.412000
+             */
             estimated_cost: string;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens used through this provider in the period, not counting cached ones.
+             * @example 15230
+             */
             input_tokens: number;
-            /** Monthly Cost Limit */
+            /**
+             * Monthly Cost Limit
+             * @description The provider's budget in USD per UTC month. `null` means no limit.
+             * @example 100.000000
+             */
             monthly_cost_limit: string | null;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens produced through this provider in the period.
+             * @example 4210
+             */
             output_tokens: number;
             /**
              * Provider Id
              * Format: uuid
+             * @description The provider's id.
              */
             provider_id: string;
-            /** Provider Name */
+            /**
+             * Provider Name
+             * @description The provider's name.
+             * @example anthropic-main
+             */
             provider_name: string;
-            /** Requests */
+            /**
+             * Requests
+             * @description Billable requests sent through this provider in the period.
+             * @example 120
+             */
             requests: number;
         };
         /**
@@ -1089,111 +2088,241 @@ export interface components {
         UsageRange: "24h" | "7d" | "30d";
         /** UsageSummary */
         UsageSummary: {
-            /** By Key */
+            /**
+             * By Key
+             * @description One entry for every key that is not revoked, also with no usage.
+             */
             by_key: components["schemas"]["UsageByKeyOut"][];
-            /** By Provider */
+            /**
+             * By Provider
+             * @description One entry for every provider, also with no usage.
+             */
             by_provider: components["schemas"]["UsageByProviderOut"][];
-            /** Outcomes */
+            /**
+             * Outcomes
+             * @description Number of logged requests in the period for each outcome. Known outcomes are listed even when zero.
+             * @example {
+             *       "rejected": 2,
+             *       "success": 118,
+             *       "upstream_error": 0
+             *     }
+             */
             outcomes: {
                 [key: string]: number;
             };
+            /**
+             * @description The kind of period that was asked for.
+             * @example day
+             */
             period: components["schemas"]["UsagePeriod"];
             /**
              * Period Start
              * Format: date
+             * @description First UTC date of the period.
+             * @example 2026-12-17
              */
             period_start: string;
+            /** @description Usage of all keys together, including revoked keys that have not been deleted. */
             totals: components["schemas"]["UsageTotalsOut"];
         };
         /** UsageTimeseries */
         UsageTimeseries: {
             /**
              * Bucket
+             * @description Size of each point: an hour for `24h`, a day for `7d` and `30d`.
+             * @example hour
              * @enum {string}
              */
             bucket: "hour" | "day";
-            /** End */
+            /**
+             * End
+             * @description End of the last bucket. It can be in the future.
+             * @example 2026-12-17T11:00:00.000Z
+             */
             end: string;
-            /** Points */
+            /**
+             * Points
+             * @description One point per bucket, oldest first: 24, 7 or 30 of them. Empty buckets hold zeros.
+             */
             points: components["schemas"]["UsageTimeseriesPoint"][];
+            /** @description Totals of the period of the same length just before `start`. All zeros when `previous_complete` is `false`. */
             previous: components["schemas"]["UsageTimeseriesTotals"];
-            /** Previous Complete */
+            /**
+             * Previous Complete
+             * @description `false` when the period before starts earlier than request logs are kept. Do not compare with `previous` then.
+             * @example true
+             */
             previous_complete: boolean;
+            /**
+             * @description The range that was asked for.
+             * @example 24h
+             */
             range: components["schemas"]["UsageRange"];
-            /** Start */
+            /**
+             * Start
+             * @description Start of the first bucket.
+             * @example 2026-12-16T11:00:00.000Z
+             */
             start: string;
         };
         /** UsageTimeseriesPoint */
         UsageTimeseriesPoint: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Cache read tokens logged in this span of time.
+             * @example 8000
+             */
             cache_read_tokens: number;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Cache write tokens logged in this span of time.
+             * @example 1200
+             */
             cache_write_tokens: number;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD in this span of time. Unknown costs count as zero.
+             * @example 0.004100
+             */
             estimated_cost: string;
-            /** Failed */
+            /**
+             * Failed
+             * @description Requests in this span of time with any outcome other than `success` and `rejected`.
+             * @example 1
+             */
             failed: number;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens logged in this span of time, not counting cached ones.
+             * @example 15230
+             */
             input_tokens: number;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens logged in this span of time.
+             * @example 4210
+             */
             output_tokens: number;
-            /** Rejected */
+            /**
+             * Rejected
+             * @description Requests in this span of time that Droutey refused, with outcome `rejected`.
+             * @example 1
+             */
             rejected: number;
-            /** Requests */
+            /**
+             * Requests
+             * @description Logged requests in this span of time, including rejected and failed ones.
+             * @example 12
+             */
             requests: number;
-            /** Start */
+            /**
+             * Start
+             * @description When the bucket starts, in UTC.
+             * @example 2026-12-17T10:30:00.000Z
+             */
             start: string;
-            /** Success */
+            /**
+             * Success
+             * @description Requests in this span of time with outcome `success`.
+             * @example 10
+             */
             success: number;
         };
         /** UsageTimeseriesTotals */
         UsageTimeseriesTotals: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Cache read tokens logged in this span of time.
+             * @example 8000
+             */
             cache_read_tokens: number;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Cache write tokens logged in this span of time.
+             * @example 1200
+             */
             cache_write_tokens: number;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD in this span of time. Unknown costs count as zero.
+             * @example 0.004100
+             */
             estimated_cost: string;
-            /** Failed */
+            /**
+             * Failed
+             * @description Requests in this span of time with any outcome other than `success` and `rejected`.
+             * @example 1
+             */
             failed: number;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens logged in this span of time, not counting cached ones.
+             * @example 15230
+             */
             input_tokens: number;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens logged in this span of time.
+             * @example 4210
+             */
             output_tokens: number;
-            /** Rejected */
+            /**
+             * Rejected
+             * @description Requests in this span of time that Droutey refused, with outcome `rejected`.
+             * @example 1
+             */
             rejected: number;
-            /** Requests */
+            /**
+             * Requests
+             * @description Logged requests in this span of time, including rejected and failed ones.
+             * @example 12
+             */
             requests: number;
-            /** Success */
+            /**
+             * Success
+             * @description Requests in this span of time with outcome `success`.
+             * @example 10
+             */
             success: number;
         };
         /** UsageTotalsOut */
         UsageTotalsOut: {
-            /** Cache Read Tokens */
+            /**
+             * Cache Read Tokens
+             * @description Input tokens read from the provider's cache in the period.
+             * @example 8000
+             */
             cache_read_tokens: number;
-            /** Cache Write Tokens */
+            /**
+             * Cache Write Tokens
+             * @description Input tokens written to the provider's cache in the period.
+             * @example 1200
+             */
             cache_write_tokens: number;
-            /** Estimated Cost */
+            /**
+             * Estimated Cost
+             * @description Estimated cost in USD in the period, from the model prices. Requests without a known price add nothing.
+             * @example 0.412000
+             */
             estimated_cost: string;
-            /** Input Tokens */
+            /**
+             * Input Tokens
+             * @description Input tokens used in the period, not counting cached ones.
+             * @example 15230
+             */
             input_tokens: number;
-            /** Output Tokens */
+            /**
+             * Output Tokens
+             * @description Output tokens produced in the period.
+             * @example 4210
+             */
             output_tokens: number;
-            /** Requests */
+            /**
+             * Requests
+             * @description Billable requests sent to a provider in the period.
+             * @example 120
+             */
             requests: number;
-        };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
         };
     };
     responses: never;
@@ -1204,7 +2333,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    list_active_requests_api_active_requests_get: {
+    list_active_requests: {
         parameters: {
             query?: never;
             header?: never;
@@ -1213,7 +2342,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The running requests. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1222,12 +2351,32 @@ export interface operations {
                     "application/json": components["schemas"]["ActiveRequestOut"][];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    list_audit_events_api_audit_events_get: {
+    list_audit_events: {
         parameters: {
             query?: {
+                /** @description Most events to return in one page. */
                 limit?: number;
+                /** @description The `next_cursor` of the previous page. Leave out for the first page. */
                 cursor?: string | null;
             };
             header?: never;
@@ -1236,7 +2385,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description One page of events. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1245,18 +2394,36 @@ export interface operations {
                     "application/json": components["schemas"]["Page_AuditEventOut_"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. Invalid cursor. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    login_api_auth_login_post: {
+    login: {
         parameters: {
             query?: never;
             header?: never;
@@ -1269,25 +2436,79 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description Logged in. The session cookie is set. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Invalid credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many failed login attempts. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    logout_api_auth_logout_post: {
+    logout: {
         parameters: {
             query?: never;
             header?: never;
@@ -1296,16 +2517,43 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Logged out. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    change_password_api_auth_password_post: {
+    change_password: {
         parameters: {
             query?: never;
             header?: never;
@@ -1318,25 +2566,70 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The password was changed. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Authentication required. Current password is incorrect. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_session_info_api_auth_session_get: {
+    get_session_info: {
         parameters: {
             query?: never;
             header?: never;
@@ -1345,7 +2638,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The current session. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1354,13 +2647,34 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    list_keys_api_keys_get: {
+    list_keys: {
         parameters: {
             query?: {
+                /** @description Only keys of this provider. */
                 provider_id?: string | null;
+                /** @description Only keys with this status. */
                 status?: components["schemas"]["KeyStatus"] | null;
+                /** @description Also return revoked keys. */
                 include_revoked?: boolean;
             };
             header?: never;
@@ -1369,7 +2683,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The matching keys. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1378,18 +2692,36 @@ export interface operations {
                     "application/json": components["schemas"]["KeyOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    create_key_api_keys_post: {
+    create_key: {
         parameters: {
             query?: never;
             header?: never;
@@ -1402,7 +2734,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The new key and its secret. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1411,18 +2743,81 @@ export interface operations {
                     "application/json": components["schemas"]["KeyCreatedOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A key with this name already exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    purge_revoked_keys_api_keys_purge_revoked_post: {
+    purge_revoked_keys: {
         parameters: {
             query?: never;
             header?: never;
@@ -1431,7 +2826,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description How many keys were deleted. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1440,20 +2835,48 @@ export interface operations {
                     "application/json": components["schemas"]["PurgeRevokedOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    get_key_api_keys__key_id__get: {
+    get_key: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The key's id. */
                 key_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The key. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1462,51 +2885,125 @@ export interface operations {
                     "application/json": components["schemas"]["KeyOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Key not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    delete_key_api_keys__key_id__delete: {
+    delete_key: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The key's id. */
                 key_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The key was deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Key not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Only revoked keys can be deleted. Revoke the key first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    update_key_api_keys__key_id__patch: {
+    update_key: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The key's id. */
                 key_id: string;
             };
             cookie?: never;
@@ -1517,7 +3014,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The updated key. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1526,29 +3023,93 @@ export interface operations {
                     "application/json": components["schemas"]["KeyMutationOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Key not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A key with this name already exists. Revoked keys cannot be modified. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    revoke_key_api_keys__key_id__revoke_post: {
+    revoke_key: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The key's id. */
                 key_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The revoked key. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1557,18 +3118,54 @@ export interface operations {
                     "application/json": components["schemas"]["KeyMutationOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Key not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_meta_api_meta_get: {
+    get_meta: {
         parameters: {
             query?: never;
             header?: never;
@@ -1577,7 +3174,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The server information. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1586,42 +3183,98 @@ export interface operations {
                     "application/json": components["schemas"]["MetaOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. Router settings are not initialized. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    delete_price_api_prices__price_id__delete: {
+    delete_price: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The price's id. */
                 price_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The price was deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Price not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    update_price_api_prices__price_id__patch: {
+    update_price: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The price's id. */
                 price_id: string;
             };
             cookie?: never;
@@ -1632,7 +3285,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The updated price. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1641,18 +3294,81 @@ export interface operations {
                     "application/json": components["schemas"]["PriceOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Price not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A price for this model pattern already exists for this provider. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    list_providers_api_providers_get: {
+    list_providers: {
         parameters: {
             query?: never;
             header?: never;
@@ -1661,7 +3377,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description All providers. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1670,9 +3386,27 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderOut"][];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    create_provider_api_providers_post: {
+    create_provider: {
         parameters: {
             query?: never;
             header?: never;
@@ -1685,7 +3419,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The new provider. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1694,29 +3428,84 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A provider with this name already exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_provider_api_providers__provider_id__get: {
+    get_provider: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The provider. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1725,51 +3514,125 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    delete_provider_api_providers__provider_id__delete: {
+    delete_provider: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The provider was deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider has local keys and cannot be deleted. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    update_provider_api_providers__provider_id__patch: {
+    update_provider: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
@@ -1780,7 +3643,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The updated provider. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1789,22 +3652,86 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderPatchOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A provider with this name already exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    replace_credential_api_providers__provider_id__credential_put: {
+    replace_credential: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
@@ -1815,7 +3742,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The updated provider. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1824,29 +3751,84 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    list_prices_api_providers__provider_id__prices_get: {
+    list_prices: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The provider's prices. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1855,22 +3837,50 @@ export interface operations {
                     "application/json": components["schemas"]["PriceOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    create_price_api_providers__provider_id__prices_post: {
+    create_price: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
@@ -1881,7 +3891,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The new price. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1890,31 +3900,96 @@ export interface operations {
                     "application/json": components["schemas"]["PriceOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A price for this model pattern already exists for this provider. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    resolve_price_api_providers__provider_id__prices_resolve_get: {
+    resolve_price: {
         parameters: {
             query: {
+                /** @description The model name to find a price for. */
                 model: string;
             };
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The model name and its price, or `null` if no pattern matches. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1923,29 +3998,57 @@ export interface operations {
                     "application/json": components["schemas"]["ResolvedPriceOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    test_provider_api_providers__provider_id__test_post: {
+    test_provider: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The provider's id. */
                 provider_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The result of the test. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1954,24 +4057,65 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderTestOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Provider not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    list_requests_api_requests_get: {
+    list_requests: {
         parameters: {
             query?: {
+                /** @description Most requests to return in one page. */
                 limit?: number;
+                /** @description The `next_cursor` of the previous page. Leave out for the first page. */
                 cursor?: string | null;
+                /** @description Only requests of this key. */
                 key_id?: string | null;
+                /** @description Only requests of this provider. */
                 provider_id?: string | null;
+                /** @description Only requests that ended this way. */
                 outcome?: components["schemas"]["Outcome"] | null;
             };
             header?: never;
@@ -1980,7 +4124,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description One page of requests. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1989,18 +4133,36 @@ export interface operations {
                     "application/json": components["schemas"]["Page_RequestLogOut_"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. Invalid cursor. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_settings_api_settings_get: {
+    get_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -2009,7 +4171,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The settings. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2018,9 +4180,27 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. Router settings are not initialized. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    update_settings_api_settings_patch: {
+    update_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -2033,7 +4213,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description The settings after the change. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2042,18 +4222,63 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin request bodies must use Content-Type: application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. Router settings are not initialized. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_templates_api_templates_get: {
+    get_templates: {
         parameters: {
             query?: never;
             header?: never;
@@ -2062,7 +4287,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The current templates. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2071,9 +4296,27 @@ export interface operations {
                     "application/json": components["schemas"]["TemplatesOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    refresh_templates_api_templates_refresh_post: {
+    refresh_templates: {
         parameters: {
             query?: never;
             header?: never;
@@ -2082,7 +4325,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The new templates. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2091,11 +4334,48 @@ export interface operations {
                     "application/json": components["schemas"]["TemplatesOut"];
                 };
             };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Origin does not match request host. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Could not refresh model templates from OpenCode. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    get_usage_summary_api_usage_summary_get: {
+    get_usage_summary: {
         parameters: {
             query?: {
+                /** @description `day` is the current UTC day. `month` is the current UTC calendar month. */
                 period?: components["schemas"]["UsagePeriod"];
             };
             header?: never;
@@ -2104,7 +4384,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The summary. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2113,22 +4393,43 @@ export interface operations {
                     "application/json": components["schemas"]["UsageSummary"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    get_usage_timeseries_api_usage_timeseries_get: {
+    get_usage_timeseries: {
         parameters: {
             query?: {
+                /** @description How far back to go. `24h` gives hourly points. `7d` and `30d` give daily points. */
                 range?: components["schemas"]["UsageRange"];
+                /** @description Only requests of this key. */
                 key_id?: string | null;
+                /** @description Only requests of this provider. */
                 provider_id?: string | null;
             };
             header?: never;
@@ -2137,7 +4438,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The buckets and the totals of the period before. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2146,18 +4447,36 @@ export interface operations {
                     "application/json": components["schemas"]["UsageTimeseries"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    healthz_healthz_get: {
+    healthz: {
         parameters: {
             query?: never;
             header?: never;
@@ -2166,20 +4485,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The process is up. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["HealthOut"];
                 };
             };
         };
     };
-    readyz_readyz_get: {
+    readyz: {
         parameters: {
             query?: never;
             header?: never;
@@ -2188,15 +4505,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The database answers. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+            /** @description The database does not answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
                 };
             };
         };

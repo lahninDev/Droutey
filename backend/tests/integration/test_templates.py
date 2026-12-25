@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from droutey.db.models import AuditEvent, TemplateCatalog
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditEvent, TemplateCatalog
 from droutey.services import template_catalog
 
 EXPECTED_PROVIDERS = {
@@ -22,16 +22,16 @@ EXPECTED_PROVIDERS = {
 
 
 async def test_templates_require_admin(client: httpx.AsyncClient) -> None:
-    response = await client.get("/api/templates")
+    response = await client.get("/api/v1/templates")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
-    refresh = await client.post("/api/templates/refresh")
+    refresh = await client.post("/api/v1/templates/refresh")
     assert refresh.status_code == 401
     assert refresh.json()["error"]["code"] == "unauthorized"
 
 
 async def test_templates_catalog_shape_and_provenance(admin_client: httpx.AsyncClient) -> None:
-    response = await admin_client.get("/api/templates")
+    response = await admin_client.get("/api/v1/templates")
     assert response.status_code == 200
     body = response.json()
 
@@ -114,14 +114,14 @@ async def test_refresh_templates_persists_catalog_and_audit(
         return _custom_catalog()
 
     monkeypatch.setattr(template_catalog, "fetch_catalog", fake_fetch)
-    response = await admin_client.post("/api/templates/refresh")
+    response = await admin_client.post("/api/v1/templates/refresh")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["snapshot_date"] == "2099-01-01"
     assert body["providers"][0]["id"] == "custom"
     assert body["providers"][0]["models"][0]["input_per_mtok"] == "1.234567"
 
-    response = await admin_client.get("/api/templates")
+    response = await admin_client.get("/api/v1/templates")
     assert response.status_code == 200
     assert response.json()["providers"][0]["id"] == "custom"
     assert response.json()["stale_notice"].startswith("Custom refreshed notice")
@@ -147,11 +147,11 @@ async def test_refresh_templates_failure_keeps_existing_catalog(
         )
 
     monkeypatch.setattr(template_catalog, "fetch_catalog", fail_fetch)
-    response = await admin_client.post("/api/templates/refresh")
+    response = await admin_client.post("/api/v1/templates/refresh")
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "upstream_unreachable"
 
-    response = await admin_client.get("/api/templates")
+    response = await admin_client.get("/api/v1/templates")
     assert response.status_code == 200
     body = response.json()
     assert {provider["id"] for provider in body["providers"]} == set(EXPECTED_PROVIDERS)

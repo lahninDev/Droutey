@@ -1,7 +1,7 @@
 """Provider/model template catalog backed by OpenCode's models.dev catalog.
 
 The bundled snapshot in ``templates.py`` is the offline fallback. Admins can refresh the live catalog
-from models.dev through ``POST /api/templates/refresh`` or ``droutey update-templates``; the refreshed
+from models.dev through ``POST /api/v1/templates/refresh`` or ``droutey update-templates``; the refreshed
 catalog is stored in ``template_catalog`` (single row id=1). Templates and prices are editable
 starting points only and may differ from official provider pricing.
 """
@@ -16,8 +16,9 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import __version__, clock
-from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditActor, ProviderKind, TemplateCatalog
+from droutey.db.models import AuditActor, ProviderKind, TemplateCatalog
+from droutey.db.queries.templates import get_template_catalog
+from droutey.errors.templates import TEMPLATE_REFRESH_FAILED
 from droutey.services.audit import record_audit
 
 logger = logging.getLogger(__name__)
@@ -240,12 +241,10 @@ async def fetch_catalog(client: httpx.AsyncClient) -> CatalogData:
         )
     except httpx.HTTPError as exc:
         logger.warning("model template catalog fetch failed", extra={"error_type": type(exc).__name__})
-        raise DrouteyError(
-            ErrorCode.UPSTREAM_UNREACHABLE, "Could not refresh model templates from OpenCode."
-        ) from None
+        raise TEMPLATE_REFRESH_FAILED() from None
     if response.status_code != 200:
         logger.warning("model template catalog fetch returned status", extra={"status": response.status_code})
-        raise DrouteyError(ErrorCode.UPSTREAM_UNREACHABLE, "Could not refresh model templates from OpenCode.")
+        raise TEMPLATE_REFRESH_FAILED()
     try:
         payload = response.json()
         if not isinstance(payload, dict):
@@ -253,9 +252,7 @@ async def fetch_catalog(client: httpx.AsyncClient) -> CatalogData:
         return build_catalog(payload)
     except (ValueError, RuntimeError, TypeError, KeyError) as exc:
         logger.warning("model template catalog invalid", extra={"error_type": type(exc).__name__})
-        raise DrouteyError(
-            ErrorCode.UPSTREAM_UNREACHABLE, "Could not refresh model templates from OpenCode."
-        ) from None
+        raise TEMPLATE_REFRESH_FAILED() from None
 
 
 def _price_payload(value: Decimal | None) -> str | None:
@@ -313,7 +310,7 @@ def _provider_from_payload(payload: dict[str, Any]) -> ProviderTemplate:
 
 
 async def get_catalog(session: AsyncSession) -> CatalogData:
-    row = await session.get(TemplateCatalog, 1)
+    row = await get_template_catalog(session)
     if row is None:
         return bundled_catalog()
     return CatalogData(
@@ -333,7 +330,7 @@ async def save_catalog(
 ) -> None:
     payload = [_provider_payload(provider) for provider in catalog.providers]
     now = clock.utcnow()
-    row = await session.get(TemplateCatalog, 1)
+    row = await get_template_catalog(session)
     if row is None:
         row = TemplateCatalog(
             id=1,

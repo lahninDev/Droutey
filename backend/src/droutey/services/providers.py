@@ -16,14 +16,17 @@ from typing import Final, Literal
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from droutey import clock
 from droutey.config import Settings
+from droutey.db.models import AuditActor, Provider, ProviderKind
+from droutey.db.queries import providers as provider_queries
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditActor, LocalKey, Provider, ProviderKind
+from droutey.errors.common import INTERNAL_ERROR
+from droutey.errors.providers import PROVIDER_HAS_KEYS, PROVIDER_NAME_TAKEN, PROVIDER_NOT_FOUND
 from droutey.providers.registry import get_adapter
 from droutey.proxy.registry import Effects
 from droutey.security.crypto import (
@@ -120,41 +123,20 @@ def _cipher(settings: Settings) -> CredentialCipher:
 
 
 async def _get_provider(session: AsyncSession, provider_id: uuid.UUID) -> Provider:
-    provider = await session.get(Provider, provider_id)
+    provider = await provider_queries.get_provider(session, provider_id)
     if provider is None:
-        raise DrouteyError(ErrorCode.NOT_FOUND, "Provider not found.")
+        raise PROVIDER_NOT_FOUND()
     return provider
-
-
-async def _key_count(session: AsyncSession, provider_id: uuid.UUID) -> int:
-    count = await session.scalar(
-        select(func.count()).select_from(LocalKey).where(LocalKey.provider_id == provider_id)
-    )
-    return int(count or 0)
 
 
 async def list_providers(session: AsyncSession) -> list[tuple[Provider, int]]:
     """Return ``(provider, key_count)`` for every provider ordered by name."""
-    counts = (
-        select(
-            LocalKey.provider_id.label("provider_id"),
-            func.count(LocalKey.id).label("key_count"),
-        )
-        .group_by(LocalKey.provider_id)
-        .subquery()
-    )
-    statement = (
-        select(Provider, func.coalesce(counts.c.key_count, 0).label("key_count"))
-        .outerjoin(counts, counts.c.provider_id == Provider.id)
-        .order_by(Provider.name)
-    )
-    result = await session.execute(statement)
-    return [(provider, int(key_count)) for provider, key_count in result.all()]
+    return await provider_queries.list_providers_with_key_counts(session)
 
 
 async def get_provider(session: AsyncSession, provider_id: uuid.UUID) -> tuple[Provider, int]:
     provider = await _get_provider(session, provider_id)
-    return provider, await _key_count(session, provider_id)
+    return provider, await provider_queries.count_provider_keys(session, provider_id)
 
 
 async def create_provider(
@@ -173,9 +155,8 @@ async def create_provider(
     _validate_name(name)
     _validate_credential(credential)
     normalized_base_url = normalize_base_url(base_url)
-    existing_id = await session.scalar(select(Provider.id).where(Provider.name == name))
-    if existing_id is not None:
-        raise DrouteyError(ErrorCode.CONFLICT, "A provider with this name already exists.")
+    if await provider_queries.provider_name_in_use(session, name):
+        raise PROVIDER_NAME_TAKEN()
 
     now = clock.utcnow()
     provider = Provider(
@@ -207,7 +188,7 @@ async def create_provider(
             },
         )
     except IntegrityError:
-        raise DrouteyError(ErrorCode.CONFLICT, "A provider with this name already exists.") from None
+        raise PROVIDER_NAME_TAKEN() from None
     return provider
 
 
@@ -240,11 +221,8 @@ async def update_provider(
             raise _validation_error("name", "must not be null")
         _validate_name(name)
         if name != provider.name:
-            duplicate_id = await session.scalar(
-                select(Provider.id).where(Provider.name == name, Provider.id != provider_id)
-            )
-            if duplicate_id is not None:
-                raise DrouteyError(ErrorCode.CONFLICT, "A provider with this name already exists.")
+            if await provider_queries.provider_name_in_use(session, name, exclude_id=provider_id):
+                raise PROVIDER_NAME_TAKEN()
             provider.name = name
             changed.append("name")
 
@@ -285,9 +263,11 @@ async def update_provider(
                 details={"fields": sorted(changed)},
             )
         except IntegrityError:
-            raise DrouteyError(ErrorCode.CONFLICT, "A provider with this name already exists.") from None
+            raise PROVIDER_NAME_TAKEN() from None
+        except StaleDataError:
+            raise PROVIDER_NOT_FOUND() from None  # deleted by another request after it was loaded
 
-    return provider, await _key_count(session, provider_id), effects
+    return provider, await provider_queries.count_provider_keys(session, provider_id), effects
 
 
 async def replace_credential(
@@ -304,15 +284,18 @@ async def replace_credential(
     provider.credential_ciphertext = _cipher(settings).encrypt(credential)
     provider.credential_hint = hint
     provider.updated_at = clock.utcnow()
-    await record_audit(
-        session,
-        actor,
-        "provider.credential_replaced",
-        target_type="provider",
-        target_id=provider.id,
-        details={"credential_hint": hint},
-    )
-    return provider, await _key_count(session, provider_id)
+    try:
+        await record_audit(
+            session,
+            actor,
+            "provider.credential_replaced",
+            target_type="provider",
+            target_id=provider.id,
+            details={"credential_hint": hint},
+        )
+    except StaleDataError:
+        raise PROVIDER_NOT_FOUND() from None  # deleted by another request after it was loaded
+    return provider, await provider_queries.count_provider_keys(session, provider_id)
 
 
 async def delete_provider(
@@ -322,8 +305,8 @@ async def delete_provider(
     actor: AuditActor | str = AuditActor.ADMIN,
 ) -> None:
     provider = await _get_provider(session, provider_id)
-    if await _key_count(session, provider_id) > 0:
-        raise DrouteyError(ErrorCode.CONFLICT, "Provider has local keys and cannot be deleted.")
+    if await provider_queries.count_provider_keys(session, provider_id) > 0:
+        raise PROVIDER_HAS_KEYS()
     name = provider.name
     await record_audit(
         session,
@@ -333,8 +316,13 @@ async def delete_provider(
         target_id=provider.id,
         details={"name": name},
     )
+    await provider_queries.detach_request_logs(session, provider_id)
     await session.delete(provider)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError:
+        # A key was created after the check above.
+        raise PROVIDER_HAS_KEYS() from None
 
 
 def _elapsed_ms(started: float) -> int:
@@ -375,7 +363,7 @@ async def test_provider(
         credential = _cipher(settings).decrypt(provider.credential_ciphertext)
     except CredentialDecryptionError:
         logger.error("credential decryption failed for provider %s", provider.id)
-        raise DrouteyError(ErrorCode.INTERNAL_ERROR, "Internal error.") from None
+        raise INTERNAL_ERROR() from None
 
     adapter_kind: Literal["openai", "anthropic"] = (
         "openai" if provider.kind == ProviderKind.OPENAI else "anthropic"

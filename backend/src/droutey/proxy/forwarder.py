@@ -42,6 +42,11 @@ MAX_ERROR_BODY_BYTES: Final = 1024 * 1024
 MODEL_LOG_MAX_CHARS: Final = 128
 
 
+def _loggable_model(model: str) -> str:
+    """``model`` as the database can store it: bounded, without NUL characters or unpaired surrogates."""
+    return model[:MODEL_LOG_MAX_CHARS].replace("\x00", "?").encode("utf-8", "replace").decode("utf-8")
+
+
 def _elapsed_ms(started_monotonic: float) -> int:
     return max(0, int((clock.monotonic() - started_monotonic) * 1000))
 
@@ -110,7 +115,7 @@ class RequestScope:
             provider_id=self.provider_id,
             client_ip=self.client_ip,
             endpoint=self.endpoint,
-            model=self.model[:MODEL_LOG_MAX_CHARS] if self.model is not None else None,
+            model=_loggable_model(self.model) if self.model is not None else None,
             stream=self.stream,
             error_code=self.error_code,
             http_status=self.http_status,
@@ -148,7 +153,7 @@ class ForwardResult:
     retry_after: int | None = None
 
 
-def _abort_message(reason: ErrorCode) -> str:
+def abort_message(reason: ErrorCode) -> str:
     return _ABORT_MESSAGES.get(reason, "Request aborted.")
 
 
@@ -234,11 +239,11 @@ async def forward_non_stream(
     """Send one upstream request, map failures per §7.2, and return the complete response body."""
     if entry.aborted:
         reason = entry.abort_reason if entry.abort_reason is not None else ErrorCode.SERVICE_UNAVAILABLE
-        return _error_result(reason, Outcome.ABORTED, _abort_message(reason))
+        return _error_result(reason, Outcome.ABORTED, abort_message(reason))
     try:
         status_code, headers, body = await _exchange(client, request, entry, timeout_seconds)
     except _Aborted as exc:
-        return _error_result(exc.reason, Outcome.ABORTED, _abort_message(exc.reason))
+        return _error_result(exc.reason, Outcome.ABORTED, abort_message(exc.reason))
     except TimeoutError:
         return _error_result(
             ErrorCode.DEADLINE_EXCEEDED,
@@ -323,7 +328,7 @@ async def forward_stream(
     """Open an upstream stream; return an open SSE response or a complete result (§7.3 step 1)."""
     if entry.aborted:
         reason = entry.abort_reason if entry.abort_reason is not None else ErrorCode.SERVICE_UNAVAILABLE
-        return StreamOpenResult(result=_error_result(reason, Outcome.ABORTED, _abort_message(reason)))
+        return StreamOpenResult(result=_error_result(reason, Outcome.ABORTED, abort_message(reason)))
     remaining = deadline - clock.monotonic()
     if remaining <= 0:
         return StreamOpenResult(result=_deadline_result())
@@ -353,7 +358,7 @@ async def forward_stream(
             )
         )
     except _Aborted as exc:
-        return StreamOpenResult(result=_error_result(exc.reason, Outcome.ABORTED, _abort_message(exc.reason)))
+        return StreamOpenResult(result=_error_result(exc.reason, Outcome.ABORTED, abort_message(exc.reason)))
     except TimeoutError:
         return StreamOpenResult(result=_deadline_result())
     except httpx.TimeoutException:
@@ -418,7 +423,7 @@ class ManagedStreamingResponse(StreamingResponse):
                 if self._entry.abort_reason is not None
                 else ErrorCode.SERVICE_UNAVAILABLE
             )
-            return reason, _abort_message(reason), Outcome.ABORTED
+            return reason, abort_message(reason), Outcome.ABORTED
         if clock.monotonic() > self._deadline:
             return (
                 ErrorCode.DEADLINE_EXCEEDED,

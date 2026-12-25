@@ -1,11 +1,11 @@
 # Droutey developer commands. Run from the repository root.
-.PHONY: help fmt lint test-unit test gen-api check migration update-templates dev-db dev-db-down run
+.PHONY: help fmt lint test-unit test test-sqlite gen-api check migration update-templates dev-db dev-db-down run
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
 
 help:
-	@echo "fmt lint test-unit test gen-api check migration update-templates m=... dev-db dev-db-down run"
+	@echo "fmt lint test-unit test test-sqlite gen-api check migration update-templates m=... dev-db dev-db-down run"
 
 fmt:
 	$(BACKEND) uv run ruff format . && uv run ruff check --fix .
@@ -28,6 +28,11 @@ ifneq ($(HAS_FRONTEND),)
 	cd frontend && npm test
 endif
 
+# The integration suite again, on a throwaway SQLite file. `make test` covers PostgreSQL.
+test-sqlite:
+	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && $(BACKEND) \
+		DROUTEY_TEST_DATABASE_URL="sqlite+aiosqlite:///$$dir/droutey_test.db" uv run pytest tests/integration
+
 gen-api:
 ifneq ($(HAS_FRONTEND),)
 	cd frontend && npm run gen:api
@@ -35,7 +40,7 @@ else
 	@echo "gen-api: no frontend yet, skipping"
 endif
 
-check: lint test gen-api
+check: lint test test-sqlite gen-api
 ifneq ($(HAS_FRONTEND),)
 	git diff --exit-code -- frontend/src/api/schema.d.ts
 endif

@@ -35,6 +35,9 @@ COPY --from=frontend /src/frontend/dist /app/static
 COPY docker/entrypoint.sh /usr/local/bin/droutey-entrypoint
 RUN chmod 0755 /usr/local/bin/droutey-entrypoint
 
+# SQLite data directory (ADR-034). A new named volume mounted here inherits this owner and mode.
+RUN install -d -o 10001 -g 10001 -m 0700 /data
+
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

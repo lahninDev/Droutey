@@ -6,10 +6,9 @@ import httpx
 from fastapi import Depends, Request
 
 from droutey.config import Settings
+from droutey.proxy.accounting import UsageRecorder
 from droutey.proxy.limits import ConcurrencyLimiter, RateLimiter
 from droutey.proxy.registry import ActiveRequestRegistry
-
-# --- core deps (T-107) ---
 
 
 def get_settings(request: Request) -> Settings:
@@ -31,8 +30,6 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 HttpClientDep = Annotated[httpx.AsyncClient, Depends(get_http_client)]
 RegistryDep = Annotated[ActiveRequestRegistry, Depends(get_registry)]
 
-# --- proxy limits (T-302) ---
-
 
 def get_rate_limiter(request: Request) -> RateLimiter:
     limiter: RateLimiter = request.app.state.rate_limiter
@@ -46,3 +43,11 @@ def get_concurrency_limiter(request: Request) -> ConcurrencyLimiter:
 
 RateLimiterDep = Annotated[RateLimiter, Depends(get_rate_limiter)]
 ConcurrencyLimiterDep = Annotated[ConcurrencyLimiter, Depends(get_concurrency_limiter)]
+
+
+def get_usage_recorder(request: Request) -> UsageRecorder:
+    recorder: UsageRecorder = request.app.state.usage_recorder
+    return recorder
+
+
+UsageRecorderDep = Annotated[UsageRecorder, Depends(get_usage_recorder)]

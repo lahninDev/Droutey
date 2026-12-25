@@ -37,7 +37,7 @@ def _render(catalog: CatalogData) -> str:
         "from decimal import Decimal",
         "from typing import Final",
         "",
-        "from droutey.models import ProviderKind",
+        "from droutey.db.models import ProviderKind",
         "from droutey.services.template_catalog import ModelTemplate, ProviderTemplate",
         "",
         f"TEMPLATE_SNAPSHOT_DATE: Final = {json.dumps(catalog.snapshot_date)}",

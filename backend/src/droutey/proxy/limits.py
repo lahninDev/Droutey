@@ -15,12 +15,12 @@ from decimal import Decimal
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
+from droutey.db.models import ModelPrice
+from droutey.db.queries import usage as usage_queries
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import LocalKey, ModelPrice, UsageCounter, UsagePeriod
 from droutey.providers.base import Usage
 from droutey.proxy.accounting import PendingEntry, PendingUsage, UsageRecord
 from droutey.proxy.authz import AuthContext
@@ -92,80 +92,6 @@ def _utc_period_bounds(now: datetime) -> tuple[date, date]:
     current = now.astimezone(UTC)
     day = current.date()
     return day, date(day.year, day.month, 1)
-
-
-async def _load_usage(
-    session: AsyncSession,
-    key_id: UUID,
-    provider_id: UUID,
-    day: date,
-    month: date,
-) -> tuple[int, Decimal, Decimal, Decimal, Decimal]:
-    key_day = and_(
-        UsageCounter.local_key_id == key_id,
-        UsageCounter.period == UsagePeriod.DAY,
-        UsageCounter.period_start == day,
-    )
-    key_month = and_(
-        UsageCounter.local_key_id == key_id,
-        UsageCounter.period == UsagePeriod.MONTH,
-        UsageCounter.period_start == month,
-    )
-    provider_day = and_(
-        LocalKey.provider_id == provider_id,
-        UsageCounter.period == UsagePeriod.DAY,
-        UsageCounter.period_start == day,
-    )
-    provider_month = and_(
-        LocalKey.provider_id == provider_id,
-        UsageCounter.period == UsagePeriod.MONTH,
-        UsageCounter.period_start == month,
-    )
-    statement = (
-        select(
-            func.coalesce(func.sum(case((key_day, UsageCounter.requests), else_=0)), 0).label(
-                "key_day_requests"
-            ),
-            func.coalesce(func.sum(case((key_day, UsageCounter.estimated_cost), else_=0)), 0).label(
-                "key_day_cost"
-            ),
-            func.coalesce(func.sum(case((key_month, UsageCounter.estimated_cost), else_=0)), 0).label(
-                "key_month_cost"
-            ),
-            func.coalesce(func.sum(case((provider_day, UsageCounter.estimated_cost), else_=0)), 0).label(
-                "provider_day_cost"
-            ),
-            func.coalesce(func.sum(case((provider_month, UsageCounter.estimated_cost), else_=0)), 0).label(
-                "provider_month_cost"
-            ),
-        )
-        .select_from(UsageCounter)
-        .join(LocalKey, LocalKey.id == UsageCounter.local_key_id)
-        .where(
-            or_(
-                UsageCounter.local_key_id == key_id,
-                LocalKey.provider_id == provider_id,
-            ),
-            or_(
-                and_(
-                    UsageCounter.period == UsagePeriod.DAY,
-                    UsageCounter.period_start == day,
-                ),
-                and_(
-                    UsageCounter.period == UsagePeriod.MONTH,
-                    UsageCounter.period_start == month,
-                ),
-            ),
-        )
-    )
-    row = (await session.execute(statement)).one()
-    return (
-        int(row.key_day_requests),
-        Decimal(row.key_day_cost),
-        Decimal(row.key_month_cost),
-        Decimal(row.provider_day_cost),
-        Decimal(row.provider_month_cost),
-    )
 
 
 def _pending_cost(record: UsageRecord | None, price: ModelPrice | None) -> Decimal:
@@ -254,7 +180,7 @@ async def check_budgets(
             key_month_cost,
             provider_day_cost,
             provider_month_cost,
-        ) = await _load_usage(session, ctx.key_id, ctx.provider_id, day, month)
+        ) = await usage_queries.get_budget_totals(session, ctx.key_id, ctx.provider_id, day, month)
     except Exception as exc:
         logger.warning(
             "budget counters lookup failed",

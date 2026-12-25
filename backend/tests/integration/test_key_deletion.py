@@ -6,7 +6,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from droutey.models import AuditEvent, KeyStatus, LocalKey, Provider, RequestLog, UsageCounter, UsagePeriod
+from droutey.db.models import AuditEvent, KeyStatus, LocalKey, Provider, RequestLog, UsageCounter, UsagePeriod
 from droutey.services import maintenance
 from tests.conftest import FrozenClock
 from tests.factories import make_key, make_provider, make_request_log
@@ -39,7 +39,7 @@ async def test_delete_revoked_key_keeps_request_history(
     await db_session.commit()
     key_id, log_id = key.id, log.id
 
-    response = await admin_client.delete(f"/api/keys/{key_id}")
+    response = await admin_client.delete(f"/api/v1/keys/{key_id}")
     assert response.status_code == 204
 
     db_session.expire_all()
@@ -74,10 +74,10 @@ async def test_only_revoked_keys_can_be_deleted(
     await db_session.commit()
 
     for key in (active, disabled):
-        response = await admin_client.delete(f"/api/keys/{key.id}")
+        response = await admin_client.delete(f"/api/v1/keys/{key.id}")
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "conflict"
-    assert (await admin_client.delete("/api/keys/00000000-0000-0000-0000-000000000000")).status_code == 404
+    assert (await admin_client.delete("/api/v1/keys/00000000-0000-0000-0000-000000000000")).status_code == 404
 
 
 async def test_purge_revoked_keys_deletes_all_revoked_only(
@@ -89,7 +89,7 @@ async def test_purge_revoked_keys_deletes_all_revoked_only(
     active, _ = await make_key(db_session, provider)
     await db_session.commit()
 
-    response = await admin_client.post("/api/keys/purge-revoked")
+    response = await admin_client.post("/api/v1/keys/purge-revoked")
     assert response.status_code == 200
     assert response.json() == {"deleted": 2}
     assert await _count(db_session, LocalKey) == 1
@@ -97,7 +97,7 @@ async def test_purge_revoked_keys_deletes_all_revoked_only(
     assert await _count(db_session, AuditEvent, AuditEvent.action == "key.purged") == 1
 
     # Nothing left to purge: no-op, no extra audit row.
-    assert (await admin_client.post("/api/keys/purge-revoked")).json() == {"deleted": 0}
+    assert (await admin_client.post("/api/v1/keys/purge-revoked")).json() == {"deleted": 0}
     assert await _count(db_session, AuditEvent, AuditEvent.action == "key.purged") == 1
 
 
@@ -107,9 +107,9 @@ async def test_provider_can_be_deleted_once_its_revoked_keys_are_gone(
     provider = await make_provider(db_session)
     await _revoked_key(db_session, provider, frozen_clock)
     await db_session.commit()
-    assert (await admin_client.delete(f"/api/providers/{provider.id}")).status_code == 409
-    await admin_client.post("/api/keys/purge-revoked")
-    assert (await admin_client.delete(f"/api/providers/{provider.id}")).status_code == 204
+    assert (await admin_client.delete(f"/api/v1/providers/{provider.id}")).status_code == 409
+    await admin_client.post("/api/v1/keys/purge-revoked")
+    assert (await admin_client.delete(f"/api/v1/providers/{provider.id}")).status_code == 204
 
 
 async def test_maintenance_discards_keys_revoked_longer_than_retention(

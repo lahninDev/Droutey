@@ -43,11 +43,11 @@ function renderAt(url: string) {
 
 beforeEach(() => {
   stubMatchMedia();
-  mocks.keys.mockReturnValue(done([{ id: "0123456789abcdef", name: "hermes-adham" }]));
+  mocks.keys.mockReturnValue(done([{ id: "0123456789abcdef", name: "hermes-agent" }]));
   mocks.providers.mockReturnValue(done([]));
   mocks.requests.mockReturnValue(done({ pages: [{ items: [], next_cursor: null }] }));
   mocks.summary.mockReturnValue(
-    done({ by_key: [{ key_id: "k1", key_name: "hermes-adham" }], by_provider: [] }),
+    done({ by_key: [{ key_id: "k1", key_name: "hermes-agent" }], by_provider: [] }),
   );
   mocks.audit.mockReturnValue(
     done({
@@ -85,7 +85,7 @@ describe("ActivityPage", () => {
     expect(screen.getByText("key")).toBeInTheDocument();
     expect(screen.getByText("disabled")).toBeInTheDocument();
     // Target shown by name, with the id kept in the title.
-    expect(screen.getAllByText("hermes-adham").at(-1)).toHaveAttribute("title", "0123456789abcdef");
+    expect(screen.getAllByText("hermes-agent").at(-1)).toHaveAttribute("title", "0123456789abcdef");
   });
 
   it("switching tabs updates the URL", async () => {

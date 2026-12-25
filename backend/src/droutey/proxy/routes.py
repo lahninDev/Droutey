@@ -15,17 +15,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from droutey import clock
 from droutey.config import Settings
+from droutey.db.models import Provider
+from droutey.db.models import ProviderKind as ModelProviderKind
+from droutey.db.queries.auth import ProviderRow
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import Provider
-from droutey.models import ProviderKind as ModelProviderKind
 from droutey.providers.base import ProviderAdapter, ProviderKind
 from droutey.providers.registry import get_adapter
 from droutey.proxy.accounting import Outcome, UsageRecorder
-from droutey.proxy.authz import AuthContext, ProviderRow, authorize, extract_key, load_auth_row
+from droutey.proxy.authz import AuthContext, authorize, extract_key, load_auth_row
 from droutey.proxy.body import read_limited_body
 from droutey.proxy.forwarder import (
     ManagedStreamingResponse,
     RequestScope,
+    abort_message,
     forward_non_stream,
     forward_stream,
 )
@@ -122,6 +124,7 @@ async def proxy(path: str, request: Request) -> Response:
             ctx: AuthContext | None = None
             async with session_factory() as session:
                 raw_key = extract_key(request.headers)
+                abort_mark = registry.abort_mark()
                 row = await load_auth_row(session, hash_secret(raw_key))
                 if row is None:
                     raise DrouteyError(ErrorCode.INVALID_API_KEY, "Invalid API key.")
@@ -154,6 +157,11 @@ async def proxy(path: str, request: Request) -> Response:
                 raise DrouteyError(ErrorCode.INTERNAL_ERROR, "Internal error.")
             ctx_ready = ctx
             adapter_ready = adapter
+
+            # An admin stop may have committed since the authorization read. No await from here to register().
+            stopped = registry.aborted_since(abort_mark, ctx_ready.key_id, ctx_ready.provider_id)
+            if stopped is not None:
+                raise DrouteyError(stopped, abort_message(stopped))
 
             retry_after = rate_limiter.check_and_record(
                 ctx_ready.key_id, ctx_ready.limits.rpm_limit, clock.monotonic()

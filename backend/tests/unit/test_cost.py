@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from droutey.models import ModelPrice
+from droutey.db.models import ModelPrice
 from droutey.providers.base import Usage
 from droutey.services.prices import CostEstimate, estimate_cost, select_price
 

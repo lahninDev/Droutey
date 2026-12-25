@@ -1,0 +1,42 @@
+# Droutey with SQLite: one container, one data file, no database service (README, "SQLite instead of PostgreSQL").
+# Usage: docker compose -f docker-compose.sqlite.yml up -d
+name: droutey
+
+services:
+  droutey:
+    build: .
+    # Graceful shutdown: up to 10 s for open streams, then the 5 s usage drain (Dockerfile CMD).
+    stop_grace_period: 20s
+    env_file:
+      - .env
+    environment:
+      DROUTEY_DATABASE_URL: sqlite+aiosqlite:////data/droutey.db
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # The directory, not the file: the -wal, -shm and .lock files live next to the database.
+      - sqlite-data:/data
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - droutey_net
+
+volumes:
+  sqlite-data:
+
+networks:
+  droutey_net:
+    name: droutey_net
+    attachable: true

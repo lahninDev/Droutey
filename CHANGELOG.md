@@ -2,6 +2,47 @@
 
 All notable changes to Droutey are documented here.
 
+## [2.0.0] — 2026-12-25
+
+Security fixes, SQLite support and a versioned admin API. Upgrading is recommended: the kill switch and key revocation
+problems below affect 1.0.1 and earlier. Rebuild the Docker image and reload open browser tabs. Existing PostgreSQL
+deployments need no manual database steps and no new environment variables. Scripts that call the admin API must switch to
+`/api/v1`.
+
+### Added
+
+- **SQLite as an alternative to PostgreSQL.** Set `DROUTEY_DATABASE_URL=sqlite+aiosqlite:////data/droutey.db`, or use
+  `docker-compose.sqlite.yml` to run one container with one data file. Costs and budgets are exact, a second instance on the
+  same file is refused, and the README covers the data volume and backups. PostgreSQL stays the default, and existing
+  deployments need no changes. There is no tool to move data between the two.
+
+- **Full Swagger docs for the admin API.** Every endpoint, field and error is described, with the login shown. Set
+  `DROUTEY_ENABLE_API_DOCS=true` and open `/api/docs`. It stays off by default.
+
+### Changed
+
+- **The admin API moved from `/api/...` to `/api/v1/...`.** The old paths return 404. The UI is updated and sessions stay
+  valid, but browser tabs opened before the upgrade need a reload. Scripts that call the admin API must use the new paths.
+  The `/v1` proxy, `/healthz` and `/readyz` are unchanged.
+
+### Security
+
+- The kill switch, and disabling or revoking a key or provider, now also stop requests that were just being authorized.
+  Under load a few could start right after the stop and keep streaming.
+- A revoked key can no longer become active again. When an enable and a revoke reached the same disabled key at the same
+  moment, the enable could win and the key kept working. The database now refuses every change to a revoked key.
+
+### Fixed
+
+- Requests whose model name contains a NUL character are logged and count towards limits. On PostgreSQL they were not.
+- Malformed text or dates, and editing a provider or price while it is being deleted, now return a clear error instead of a
+  500.
+- Requests that finish just after their key or provider was deleted stay in the request history. Their log entries were lost.
+- Deleting a provider that has request history no longer fails with a 500 error. Its request logs are kept, without the
+  provider.
+- Requests that race each other now get the right error instead of a 500: a duplicate price returns `409`, and a key or
+  price for a provider that was just deleted returns `404`.
+
 ## [1.0.1] — 2026-12-22
 
 Performance, reliability and security update. Drop-in upgrade for v1.0.0: no database migration or new environment

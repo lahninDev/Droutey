@@ -11,9 +11,9 @@ from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from droutey.config import Settings
+from droutey.db.models import KeyStatus, LocalKey, Provider, RouterSettings
+from droutey.db.models import ProviderKind as ModelProviderKind
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import KeyStatus, LocalKey, Provider, RouterSettings
-from droutey.models import ProviderKind as ModelProviderKind
 from droutey.proxy.authz import (
     AuthContext,
     KeyLimits,

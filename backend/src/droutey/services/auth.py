@@ -9,17 +9,15 @@ import secrets
 import uuid
 from collections import deque
 from datetime import timedelta
-from typing import Any, cast
 
 import anyio
-from sqlalchemy import delete, select
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
 from droutey.config import Settings
+from droutey.db.models import AdminCredential, AdminSession, AuditActor
+from droutey.db.queries import auth as auth_queries
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AdminCredential, AdminSession, AuditActor
 from droutey.security.keys import hash_secret
 from droutey.security.passwords import hash_password, needs_rehash, verify_password
 from droutey.services.audit import record_audit
@@ -52,7 +50,7 @@ async def set_password(
     _validate_password_length(password)
     password_hash = await anyio.to_thread.run_sync(hash_password, password)
     now = clock.utcnow()
-    credential = await session.get(AdminCredential, 1)
+    credential = await auth_queries.get_admin_credential(session)
     if credential is None:
         session.add(AdminCredential(id=1, password_hash=password_hash, updated_at=now))
     else:
@@ -63,7 +61,7 @@ async def set_password(
 
 async def verify_current_password(session: AsyncSession, password: str) -> bool:
     """Return whether ``password`` matches the stored admin password, without auditing or rehashing."""
-    credential = await session.get(AdminCredential, 1)
+    credential = await auth_queries.get_admin_credential(session)
     if credential is None or len(password) > MAX_PASSWORD_LENGTH:
         return False
     return await anyio.to_thread.run_sync(verify_password, credential.password_hash, password)
@@ -76,7 +74,7 @@ async def verify_login(
     client_ip: str | None = None,
 ) -> bool:
     """Verify a login attempt, rehash on login if parameters changed, and audit failures."""
-    credential = await session.get(AdminCredential, 1)
+    credential = await auth_queries.get_admin_credential(session)
     if credential is None:
         logger.warning(
             "admin login attempted but no admin password is set; run 'droutey set-password' to set one"
@@ -135,8 +133,7 @@ async def get_valid_session(session: AsyncSession, token: str) -> AdminSession |
     """Return the non-expired session matching a cookie token, or ``None``."""
     if not token:
         return None
-    result = await session.execute(select(AdminSession).where(AdminSession.token_hash == hash_secret(token)))
-    admin_session = result.scalar_one_or_none()
+    admin_session = await auth_queries.get_session_by_token_hash(session, hash_secret(token))
     if admin_session is None or admin_session.expires_at <= clock.utcnow():
         return None
     return admin_session
@@ -144,7 +141,7 @@ async def get_valid_session(session: AsyncSession, token: str) -> AdminSession |
 
 async def delete_session(session: AsyncSession, session_id: uuid.UUID) -> None:
     """Delete the session row with ``session_id`` (logout)."""
-    await session.execute(delete(AdminSession).where(AdminSession.id == session_id))
+    await auth_queries.delete_session(session, session_id)
 
 
 async def delete_other_sessions(
@@ -152,11 +149,7 @@ async def delete_other_sessions(
     keep_session_id: uuid.UUID | None = None,
 ) -> int:
     """Delete every session except ``keep_session_id`` (all sessions when it is ``None``)."""
-    statement = delete(AdminSession)
-    if keep_session_id is not None:
-        statement = statement.where(AdminSession.id != keep_session_id)
-    result = await session.execute(statement)
-    return int(cast(CursorResult[Any], result).rowcount or 0)
+    return await auth_queries.delete_sessions_except(session, keep_session_id)
 
 
 async def bootstrap_password_from_env(
@@ -171,7 +164,7 @@ async def bootstrap_password_from_env(
         env_password = settings_or_password
     if env_password is None:
         return False
-    existing = await session.get(AdminCredential, 1)
+    existing = await auth_queries.get_admin_credential(session)
     if existing is not None:
         logger.info("admin password is already set; ignoring DROUTEY_ADMIN_PASSWORD")
         return False

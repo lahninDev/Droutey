@@ -20,7 +20,7 @@ const fetchControl = vi.hoisted(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof NativeRequest ? input : new NativeRequest(input, init);
     const path = new URL(request.url).pathname;
-    if (path === "/api/keys") {
+    if (path === "/api/v1/keys") {
       return json([
         {
           id: "11111111-1111-4111-8111-111111111111",
@@ -44,13 +44,13 @@ const fetchControl = vi.hoisted(() => {
         },
       ]);
     }
-    if (path === "/api/active-requests") {
+    if (path === "/api/v1/active-requests") {
       return json([
         { request_id: "33333333-3333-4333-8333-333333333333", key_id: "11111111-1111-4111-8111-111111111111", key_name: "hermes-agent", provider_id: "22222222-2222-4222-8222-222222222222", model: "gpt-4o", stream: true, age_ms: 10, started_at: "2026-12-20T00:00:00Z" },
         { request_id: "44444444-4444-4444-8444-444444444444", key_id: "11111111-1111-4111-8111-111111111111", key_name: "hermes-agent", provider_id: "22222222-2222-4222-8222-222222222222", model: "gpt-4o", stream: false, age_ms: 20, started_at: "2026-12-20T00:00:00Z" },
       ]);
     }
-    return json(path === "/api/meta" ? { version: "0.2.0", public_base_url: null } : []);
+    return json(path === "/api/v1/meta" ? { version: "0.2.0", public_base_url: null } : []);
   });
   return {};
 });

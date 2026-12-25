@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from droutey.admin.pagination import decode_cursor, encode_cursor
+from droutey.api.pagination import decode_cursor, encode_cursor
 from droutey.errors import DrouteyError, ErrorCode
 
 

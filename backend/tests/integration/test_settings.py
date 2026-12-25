@@ -14,8 +14,8 @@ from sqlalchemy.pool import NullPool
 
 from droutey.cli import main as cli_main
 from droutey.config import get_settings
+from droutey.db.models import AuditActor, AuditEvent, RouterSettings
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import AuditActor, AuditEvent, RouterSettings
 from tests.conftest import TEST_DATABASE_URL, TEST_ENCRYPTION_KEY, FrozenClock
 
 
@@ -64,7 +64,7 @@ class CheckingRegistry:
 async def test_get_settings_returns_kill_switch_state(
     admin_client: httpx.AsyncClient,
 ) -> None:
-    response = await admin_client.get("/api/settings")
+    response = await admin_client.get("/api/v1/settings")
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"proxy_enabled", "updated_at", "aborted_requests"}
@@ -78,7 +78,7 @@ async def test_toggle_writes_audit_and_same_value_is_noop(
     db_session: AsyncSession,
     frozen_clock: FrozenClock,
 ) -> None:
-    suspended = await admin_client.patch("/api/settings", json={"proxy_enabled": False})
+    suspended = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": False})
     assert suspended.status_code == 200
     body = suspended.json()
     assert body == {
@@ -100,7 +100,7 @@ async def test_toggle_writes_audit_and_same_value_is_noop(
     assert events[0].at == frozen_clock.now
 
     frozen_clock.advance(60)
-    noop = await admin_client.patch("/api/settings", json={"proxy_enabled": False})
+    noop = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": False})
     assert noop.status_code == 200
     assert noop.json()["updated_at"] == "2026-01-15T12:00:00.000Z"
     row = await _settings_row(db_session)
@@ -108,7 +108,7 @@ async def test_toggle_writes_audit_and_same_value_is_noop(
     assert len(await _audit_events(db_session)) == 1
 
     frozen_clock.advance(60)
-    resumed = await admin_client.patch("/api/settings", json={"proxy_enabled": True})
+    resumed = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": True})
     assert resumed.status_code == 200
     assert resumed.json() == {
         "proxy_enabled": True,
@@ -133,7 +133,7 @@ async def test_suspend_aborts_registry_after_commit(
     registry = CheckingRegistry()
     app.state.registry = registry
 
-    response = await admin_client.patch("/api/settings", json={"proxy_enabled": False})
+    response = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": False})
 
     assert response.status_code == 200
     assert response.json()["aborted_requests"] == 3
@@ -141,7 +141,7 @@ async def test_suspend_aborts_registry_after_commit(
     assert registry.observed_proxy_enabled is False
     assert (await _settings_row(db_session)).proxy_enabled is False
 
-    resumed = await admin_client.patch("/api/settings", json={"proxy_enabled": True})
+    resumed = await admin_client.patch("/api/v1/settings", json={"proxy_enabled": True})
     assert resumed.status_code == 200
     assert resumed.json()["aborted_requests"] == 0
     assert registry.calls == [ErrorCode.ROUTER_SUSPENDED]
@@ -153,7 +153,7 @@ async def test_settings_patch_validates_body_and_requires_auth(
     db_session: AsyncSession,
 ) -> None:
     extra = await admin_client.patch(
-        "/api/settings",
+        "/api/v1/settings",
         json={"proxy_enabled": False, "unexpected": True},
     )
     assert extra.status_code == 422
@@ -161,13 +161,13 @@ async def test_settings_patch_validates_body_and_requires_auth(
     assert (await _settings_row(db_session)).proxy_enabled is True
     assert await _audit_events(db_session) == []
 
-    missing = await admin_client.patch("/api/settings", json={})
+    missing = await admin_client.patch("/api/v1/settings", json={})
     assert missing.status_code == 422
     assert missing.json()["error"]["code"] == "validation_error"
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as anonymous:
-        for path in ("/api/settings", "/api/audit-events"):
+        for path in ("/api/v1/settings", "/api/v1/audit-events"):
             response = await anonymous.get(path)
             assert response.status_code == 401
             assert response.json()["error"]["code"] == "unauthorized"
@@ -209,7 +209,7 @@ async def test_audit_pagination_is_stable_across_pages_with_timestamp_ties(
         params: dict[str, object] = {"limit": 2}
         if cursor is not None:
             params["cursor"] = cursor
-        response = await admin_client.get("/api/audit-events", params=params)
+        response = await admin_client.get("/api/v1/audit-events", params=params)
         assert response.status_code == 200
         body = response.json()
         pages.append(body)
@@ -255,7 +255,7 @@ async def test_audit_pagination_does_not_shift_when_new_events_arrive(
         )
     await db_session.commit()
 
-    first = await admin_client.get("/api/audit-events", params={"limit": 2})
+    first = await admin_client.get("/api/v1/audit-events", params={"limit": 2})
     assert first.status_code == 200
     assert [item["id"] for item in first.json()["items"]] == [str(ids[3]), str(ids[2])]
 
@@ -271,7 +271,7 @@ async def test_audit_pagination_does_not_shift_when_new_events_arrive(
     await db_session.commit()
 
     second = await admin_client.get(
-        "/api/audit-events",
+        "/api/v1/audit-events",
         params={"limit": 2, "cursor": first.json()["next_cursor"]},
     )
     assert second.status_code == 200
@@ -282,15 +282,15 @@ async def test_audit_pagination_does_not_shift_when_new_events_arrive(
 async def test_audit_pagination_rejects_bad_cursor_and_limit(
     admin_client: httpx.AsyncClient,
 ) -> None:
-    bad_cursor = await admin_client.get("/api/audit-events", params={"cursor": "not-a-cursor"})
+    bad_cursor = await admin_client.get("/api/v1/audit-events", params={"cursor": "not-a-cursor"})
     assert bad_cursor.status_code == 422
     assert bad_cursor.json()["error"]["code"] == "validation_error"
 
-    too_many = await admin_client.get("/api/audit-events", params={"limit": 201})
+    too_many = await admin_client.get("/api/v1/audit-events", params={"limit": 201})
     assert too_many.status_code == 422
     assert too_many.json()["error"]["code"] == "validation_error"
 
-    zero = await admin_client.get("/api/audit-events", params={"limit": 0})
+    zero = await admin_client.get("/api/v1/audit-events", params={"limit": 0})
     assert zero.status_code == 422
 
 

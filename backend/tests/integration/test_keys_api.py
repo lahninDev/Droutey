@@ -14,10 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
+from droutey.db.models import AuditActor, AuditEvent, LocalKey
+from droutey.db.queries import keys as key_queries
+from droutey.db.queries import providers as provider_queries
 from droutey.errors import ErrorCode
-from droutey.models import AuditActor, AuditEvent, LocalKey
 from droutey.proxy.registry import ActiveRequest
 from droutey.security.keys import hash_secret
+from droutey.services import keys as keys_service
 from tests.conftest import FrozenClock
 from tests.factories import make_provider
 
@@ -40,7 +43,7 @@ def _key_payload(provider_id: uuid.UUID, **overrides: Any) -> dict[str, Any]:
 
 
 async def _create_key(client: httpx.AsyncClient, provider_id: uuid.UUID, **overrides: Any) -> dict[str, Any]:
-    response = await client.post("/api/keys", json=_key_payload(provider_id, **overrides))
+    response = await client.post("/api/v1/keys", json=_key_payload(provider_id, **overrides))
     assert response.status_code == 201, response.text
     data: dict[str, Any] = response.json()
     return data
@@ -67,10 +70,10 @@ async def test_create_returns_secret_once_with_full_key_out_shape(
     caplog.set_level(logging.DEBUG)
 
     response = await admin_client.post(
-        "/api/keys",
+        "/api/v1/keys",
         json=_key_payload(
             provider.id,
-            name="hermes-adham",
+            name="hermes-agent",
             allowed_models=["claude-sonnet-*", "claude-opus-*"],
             rpm_limit=30,
             max_concurrency=2,
@@ -89,7 +92,7 @@ async def test_create_returns_secret_once_with_full_key_out_shape(
     assert KEY_SECRET_RE.fullmatch(secret)
     key = body["key"]
     assert key["id"] == str(uuid.UUID(key["id"]))
-    assert key["name"] == "hermes-adham"
+    assert key["name"] == "hermes-agent"
     assert key["provider_id"] == str(provider.id)
     assert key["provider_name"] == "anthropic-main"
     assert key["key_prefix"] == secret[:12]
@@ -121,7 +124,7 @@ async def test_create_returns_secret_once_with_full_key_out_shape(
     assert events[0].actor is AuditActor.ADMIN
     assert events[0].target_type == "key"
     assert events[0].target_id == uuid.UUID(key["id"])
-    assert events[0].details == {"name": "hermes-adham", "provider_id": str(provider.id)}
+    assert events[0].details == {"name": "hermes-agent", "provider_id": str(provider.id)}
     assert secret not in json.dumps(events[0].details)
     assert row.key_hash not in json.dumps(events[0].details)
 
@@ -140,12 +143,12 @@ async def test_secret_and_hash_are_absent_from_every_other_response(
     assert secret not in caplog.text
 
     responses = [
-        await admin_client.get(f"/api/keys/{key_id}"),
-        await admin_client.get("/api/keys"),
-        await admin_client.get("/api/keys", params={"include_revoked": "true"}),
-        await admin_client.patch(f"/api/keys/{key_id}", json={"rpm_limit": 5}),
-        await admin_client.post(f"/api/keys/{key_id}/revoke"),
-        await admin_client.get(f"/api/keys/{key_id}"),
+        await admin_client.get(f"/api/v1/keys/{key_id}"),
+        await admin_client.get("/api/v1/keys"),
+        await admin_client.get("/api/v1/keys", params={"include_revoked": "true"}),
+        await admin_client.patch(f"/api/v1/keys/{key_id}", json={"rpm_limit": 5}),
+        await admin_client.post(f"/api/v1/keys/{key_id}/revoke"),
+        await admin_client.get(f"/api/v1/keys/{key_id}"),
     ]
     for response in responses:
         assert response.status_code == 200, response.text
@@ -166,25 +169,25 @@ async def test_list_filters_by_provider_status_and_revocation_and_orders_by_name
     await _create_key(admin_client, provider_a.id, name="zeta")
     alpha = await _create_key(admin_client, provider_a.id, name="alpha")
     beta = await _create_key(admin_client, provider_b.id, name="beta")
-    await admin_client.patch(f"/api/keys/{alpha['key']['id']}", json={"status": "disabled"})
-    await admin_client.post(f"/api/keys/{beta['key']['id']}/revoke")
+    await admin_client.patch(f"/api/v1/keys/{alpha['key']['id']}", json={"status": "disabled"})
+    await admin_client.post(f"/api/v1/keys/{beta['key']['id']}/revoke")
 
-    default = await admin_client.get("/api/keys")
+    default = await admin_client.get("/api/v1/keys")
     assert [item["name"] for item in default.json()] == ["alpha", "zeta"]
 
-    by_provider = await admin_client.get("/api/keys", params={"provider_id": str(provider_b.id)})
+    by_provider = await admin_client.get("/api/v1/keys", params={"provider_id": str(provider_b.id)})
     assert by_provider.json() == []
 
     by_provider_revoked = await admin_client.get(
-        "/api/keys",
+        "/api/v1/keys",
         params={"provider_id": str(provider_b.id), "include_revoked": "true"},
     )
     assert [item["name"] for item in by_provider_revoked.json()] == ["beta"]
 
-    disabled = await admin_client.get("/api/keys", params={"status": "disabled"})
+    disabled = await admin_client.get("/api/v1/keys", params={"status": "disabled"})
     assert [item["name"] for item in disabled.json()] == ["alpha"]
 
-    all_keys = await admin_client.get("/api/keys", params={"include_revoked": "true"})
+    all_keys = await admin_client.get("/api/v1/keys", params={"include_revoked": "true"})
     assert [item["name"] for item in all_keys.json()] == ["alpha", "beta", "zeta"]
     statuses = {item["name"]: item["status"] for item in all_keys.json()}
     assert statuses == {"alpha": "disabled", "beta": "revoked", "zeta": "active"}
@@ -194,19 +197,19 @@ async def test_get_patch_revoke_missing_keys_return_404(
     admin_client: httpx.AsyncClient,
 ) -> None:
     missing = uuid.uuid4()
-    get_response = await admin_client.get(f"/api/keys/{missing}")
+    get_response = await admin_client.get(f"/api/v1/keys/{missing}")
     assert get_response.status_code == 404
     assert get_response.json()["error"]["code"] == "not_found"
 
-    patch_response = await admin_client.patch(f"/api/keys/{missing}", json={"rpm_limit": 5})
+    patch_response = await admin_client.patch(f"/api/v1/keys/{missing}", json={"rpm_limit": 5})
     assert patch_response.status_code == 404
     assert patch_response.json()["error"]["code"] == "not_found"
 
-    revoke_response = await admin_client.post(f"/api/keys/{missing}/revoke")
+    revoke_response = await admin_client.post(f"/api/v1/keys/{missing}/revoke")
     assert revoke_response.status_code == 404
     assert revoke_response.json()["error"]["code"] == "not_found"
 
-    bad_id = await admin_client.get("/api/keys/not-a-uuid")
+    bad_id = await admin_client.get("/api/v1/keys/not-a-uuid")
     assert bad_id.status_code == 422
     assert bad_id.json()["error"]["code"] == "validation_error"
 
@@ -214,7 +217,7 @@ async def test_get_patch_revoke_missing_keys_return_404(
 async def test_create_with_unknown_provider_returns_404(
     admin_client: httpx.AsyncClient,
 ) -> None:
-    response = await admin_client.post("/api/keys", json=_key_payload(uuid.uuid4()))
+    response = await admin_client.post("/api/v1/keys", json=_key_payload(uuid.uuid4()))
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
 
@@ -263,7 +266,7 @@ async def test_create_validation_errors(
     }
     payload.update(overrides)
 
-    response = await admin_client.post("/api/keys", json=payload)
+    response = await admin_client.post("/api/v1/keys", json=payload)
 
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == expected_code
@@ -271,11 +274,11 @@ async def test_create_validation_errors(
 
 
 async def test_create_requires_name_and_provider_id(admin_client: httpx.AsyncClient) -> None:
-    missing_name = await admin_client.post("/api/keys", json={"provider_id": str(uuid.uuid4())})
+    missing_name = await admin_client.post("/api/v1/keys", json={"provider_id": str(uuid.uuid4())})
     assert missing_name.status_code == 422
     assert missing_name.json()["error"]["code"] == "validation_error"
 
-    missing_provider = await admin_client.post("/api/keys", json={"name": "agent"})
+    missing_provider = await admin_client.post("/api/v1/keys", json={"name": "agent"})
     assert missing_provider.status_code == 422
     assert missing_provider.json()["error"]["code"] == "validation_error"
 
@@ -287,16 +290,18 @@ async def test_duplicate_active_name_returns_409_but_revoked_name_is_reusable(
     provider = await _create_provider(db_session)
     first = await _create_key(admin_client, provider.id, name="agent-a")
 
-    duplicate = await admin_client.post("/api/keys", json=_key_payload(provider.id, name="agent-a"))
+    duplicate = await admin_client.post("/api/v1/keys", json=_key_payload(provider.id, name="agent-a"))
     assert duplicate.status_code == 409
     assert duplicate.json()["error"]["code"] == "conflict"
 
     second = await _create_key(admin_client, provider.id, name="agent-b")
-    rename_conflict = await admin_client.patch(f"/api/keys/{second['key']['id']}", json={"name": "agent-a"})
+    rename_conflict = await admin_client.patch(
+        f"/api/v1/keys/{second['key']['id']}", json={"name": "agent-a"}
+    )
     assert rename_conflict.status_code == 409
     assert rename_conflict.json()["error"]["code"] == "conflict"
 
-    revoked = await admin_client.post(f"/api/keys/{first['key']['id']}/revoke")
+    revoked = await admin_client.post(f"/api/v1/keys/{first['key']['id']}/revoke")
     assert revoked.status_code == 200
 
     replacement = await _create_key(admin_client, provider.id, name="agent-a")
@@ -304,19 +309,19 @@ async def test_duplicate_active_name_returns_409_but_revoked_name_is_reusable(
     assert replacement["secret"] != first["secret"]
 
     rename_to_own = await admin_client.patch(
-        f"/api/keys/{replacement['key']['id']}", json={"name": "agent-a"}
+        f"/api/v1/keys/{replacement['key']['id']}", json={"name": "agent-a"}
     )
     assert rename_to_own.status_code == 200
     assert rename_to_own.json()["name"] == "agent-a"
 
-    listed = await admin_client.get("/api/keys", params={"include_revoked": "true"})
+    listed = await admin_client.get("/api/v1/keys", params={"include_revoked": "true"})
     names = [(item["name"], item["status"]) for item in listed.json()]
     assert sorted(names) == sorted([("agent-a", "revoked"), ("agent-a", "active"), ("agent-b", "active")])
 
     third = await _create_key(admin_client, provider.id, name="agent-c")
-    await admin_client.post(f"/api/keys/{third['key']['id']}/revoke")
+    await admin_client.post(f"/api/v1/keys/{third['key']['id']}/revoke")
     rename_to_revoked_name = await admin_client.patch(
-        f"/api/keys/{second['key']['id']}", json={"name": "agent-c"}
+        f"/api/v1/keys/{second['key']['id']}", json={"name": "agent-c"}
     )
     assert rename_to_revoked_name.status_code == 200
     assert rename_to_revoked_name.json()["name"] == "agent-c"
@@ -351,11 +356,11 @@ async def test_patch_validation_errors_and_provider_id_immutable(
         {"unknown_field": True},
     ]
     for body in invalid_bodies:
-        response = await admin_client.patch(f"/api/keys/{key_id}", json=body)
+        response = await admin_client.patch(f"/api/v1/keys/{key_id}", json=body)
         assert response.status_code == 422, (body, response.text)
         assert response.json()["error"]["code"] == "validation_error"
 
-    unchanged = await admin_client.get(f"/api/keys/{key_id}")
+    unchanged = await admin_client.get(f"/api/v1/keys/{key_id}")
     assert unchanged.status_code == 200
     assert unchanged.json()["name"] == "agent-one"
     assert unchanged.json()["provider_id"] == str(provider.id)
@@ -383,7 +388,7 @@ async def test_patch_null_clears_limits_and_omitted_fields_stay_unchanged(
     key_id = created["key"]["id"]
     created_at = created["key"]["created_at"]
 
-    empty = await admin_client.patch(f"/api/keys/{key_id}", json={})
+    empty = await admin_client.patch(f"/api/v1/keys/{key_id}", json={})
     assert empty.status_code == 200
     empty_body = empty.json()
     assert empty_body["aborted_requests"] == 0
@@ -393,7 +398,7 @@ async def test_patch_null_clears_limits_and_omitted_fields_stay_unchanged(
     assert empty_body["updated_at"] == created_at
 
     frozen_clock.advance(60)
-    renamed = await admin_client.patch(f"/api/keys/{key_id}", json={"name": "agent-renamed"})
+    renamed = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"name": "agent-renamed"})
     assert renamed.status_code == 200
     renamed_body = renamed.json()
     assert renamed_body["name"] == "agent-renamed"
@@ -409,7 +414,7 @@ async def test_patch_null_clears_limits_and_omitted_fields_stay_unchanged(
     assert renamed_body["aborted_requests"] == 0
 
     cleared = await admin_client.patch(
-        f"/api/keys/{key_id}",
+        f"/api/v1/keys/{key_id}",
         json={
             "rpm_limit": None,
             "max_concurrency": None,
@@ -435,11 +440,13 @@ async def test_patch_null_clears_limits_and_omitted_fields_stay_unchanged(
     assert cleared_body["allowed_models"] == ["claude-*"]
     assert cleared_body["aborted_requests"] == 0
 
-    cleared_models = await admin_client.patch(f"/api/keys/{key_id}", json={"allowed_models": []})
+    cleared_models = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"allowed_models": []})
     assert cleared_models.status_code == 200
     assert cleared_models.json()["allowed_models"] == []
 
-    past_expiry = await admin_client.patch(f"/api/keys/{key_id}", json={"expires_at": "2020-01-01T00:00:00Z"})
+    past_expiry = await admin_client.patch(
+        f"/api/v1/keys/{key_id}", json={"expires_at": "2020-01-01T00:00:00Z"}
+    )
     assert past_expiry.status_code == 200
     assert past_expiry.json()["expires_at"] == "2020-01-01T00:00:00.000Z"
 
@@ -455,21 +462,21 @@ async def test_full_state_machine_revoke_idempotent_and_audit_events(
     secret = created["secret"]
     row = await _key_row(db_session, key_id)
 
-    disabled = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "disabled"})
+    disabled = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "disabled"})
     assert disabled.status_code == 200
     assert disabled.json()["status"] == "disabled"
     assert disabled.json()["revoked_at"] is None
 
-    enabled = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "active"})
+    enabled = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "active"})
     assert enabled.status_code == 200
     assert enabled.json()["status"] == "active"
 
-    noop_same_status = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "active"})
+    noop_same_status = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "active"})
     assert noop_same_status.status_code == 200
     assert noop_same_status.json()["updated_at"] == enabled.json()["updated_at"]
 
     frozen_clock.advance(10)
-    revoked = await admin_client.post(f"/api/keys/{key_id}/revoke")
+    revoked = await admin_client.post(f"/api/v1/keys/{key_id}/revoke")
     assert revoked.status_code == 200
     revoked_body = revoked.json()
     assert revoked_body["status"] == "revoked"
@@ -477,12 +484,12 @@ async def test_full_state_machine_revoke_idempotent_and_audit_events(
     assert revoked_body["aborted_requests"] == 0
 
     for body in ({}, {"status": "active"}, {"status": "disabled"}, {"rpm_limit": 5}, {"name": "new"}):
-        rejected = await admin_client.patch(f"/api/keys/{key_id}", json=body)
+        rejected = await admin_client.patch(f"/api/v1/keys/{key_id}", json=body)
         assert rejected.status_code == 409, (body, rejected.text)
         assert rejected.json()["error"]["code"] == "conflict"
 
     frozen_clock.advance(10)
-    again = await admin_client.post(f"/api/keys/{key_id}/revoke")
+    again = await admin_client.post(f"/api/v1/keys/{key_id}/revoke")
     assert again.status_code == 200
     assert again.json()["status"] == "revoked"
     assert again.json()["revoked_at"] == "2026-01-15T12:00:10.000Z"
@@ -513,7 +520,7 @@ async def test_update_audit_event_records_changed_field_names_only(
     created = await _create_key(admin_client, provider.id, name="agent-audit")
 
     response = await admin_client.patch(
-        f"/api/keys/{created['key']['id']}",
+        f"/api/v1/keys/{created['key']['id']}",
         json={"allowed_models": ["gpt-*"], "rpm_limit": 10},
     )
     assert response.status_code == 200
@@ -553,14 +560,14 @@ async def test_aborted_requests_reported_on_disable_and_revoke(
     other_in_flight = register(uuid.uuid4(), other_id)
 
     limits_change = await admin_client.patch(
-        f"/api/keys/{key_id}", json={"rpm_limit": 10, "allowed_models": ["gpt-*"]}
+        f"/api/v1/keys/{key_id}", json={"rpm_limit": 10, "allowed_models": ["gpt-*"]}
     )
     assert limits_change.status_code == 200
     assert limits_change.json()["aborted_requests"] == 0
     assert not in_flight.aborted
     assert not other_in_flight.aborted
 
-    disabled = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "disabled"})
+    disabled = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "disabled"})
     assert disabled.status_code == 200
     assert disabled.json()["aborted_requests"] == 1
     assert in_flight.aborted
@@ -568,19 +575,19 @@ async def test_aborted_requests_reported_on_disable_and_revoke(
     assert not other_in_flight.aborted
 
     registry.unregister(in_flight.request_id)
-    enabled = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "active"})
+    enabled = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "active"})
     assert enabled.status_code == 200
     assert enabled.json()["aborted_requests"] == 0
 
     second_in_flight = register(uuid.uuid4(), key_id)
-    revoked = await admin_client.post(f"/api/keys/{key_id}/revoke")
+    revoked = await admin_client.post(f"/api/v1/keys/{key_id}/revoke")
     assert revoked.status_code == 200
     assert revoked.json()["aborted_requests"] == 1
     assert second_in_flight.aborted
     assert second_in_flight.abort_reason is ErrorCode.KEY_REVOKED
     assert not other_in_flight.aborted
 
-    repeat_revoke = await admin_client.post(f"/api/keys/{key_id}/revoke")
+    repeat_revoke = await admin_client.post(f"/api/v1/keys/{key_id}/revoke")
     assert repeat_revoke.status_code == 200
     assert repeat_revoke.json()["aborted_requests"] == 0
 
@@ -610,7 +617,7 @@ async def test_disable_effect_aborts_only_matching_request(
     )
     app.state.registry.register(entry)
 
-    response = await admin_client.patch(f"/api/keys/{key_id}", json={"status": "disabled"})
+    response = await admin_client.patch(f"/api/v1/keys/{key_id}", json={"status": "disabled"})
     assert response.status_code == 200
     assert checks == ["aborted"]
 
@@ -627,12 +634,12 @@ async def test_requests_require_admin_session_and_origin(
     provider = await _create_provider(db_session)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as anonymous:
-        anonymous_response = await anonymous.get("/api/keys")
+        anonymous_response = await anonymous.get("/api/v1/keys")
     assert anonymous_response.status_code == 401
     assert anonymous_response.json()["error"]["code"] == "unauthorized"
 
     bad_origin = await admin_client.post(
-        "/api/keys",
+        "/api/v1/keys",
         json=_key_payload(provider.id, name="agent-origin"),
         headers={"Origin": "http://evil.example"},
     )
@@ -640,7 +647,7 @@ async def test_requests_require_admin_session_and_origin(
     assert bad_origin.json()["error"]["code"] == "forbidden_origin"
 
     text_plain = await admin_client.post(
-        "/api/keys",
+        "/api/v1/keys",
         content=json.dumps(_key_payload(provider.id, name="agent-origin")).encode(),
         headers={"Content-Type": "text/plain"},
     )
@@ -658,3 +665,48 @@ async def test_key_expiry_is_returned_in_utc_and_create_requires_future(
     expires = (frozen_clock.now + timedelta(hours=2)).isoformat()
     created = await _create_key(admin_client, provider.id, name="agent-expiry", expires_at=expires)
     assert created["key"]["expires_at"] == "2026-01-15T14:00:00.000Z"
+
+
+async def test_key_for_a_provider_deleted_meanwhile_returns_404(
+    admin_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_lookup = keys_service.get_provider_name
+    answers = ["deleted-meanwhile"]
+
+    async def found_at_first(session: AsyncSession, provider_id: uuid.UUID) -> str | None:
+        return answers.pop() if answers else await real_lookup(session, provider_id)
+
+    monkeypatch.setattr(keys_service, "get_provider_name", found_at_first)
+    response = await admin_client.post("/api/v1/keys", json=_key_payload(uuid.uuid4()))
+    assert response.status_code == 404
+    assert response.json()["error"]["message"] == "Provider not found."
+
+
+async def test_racing_duplicate_key_name_returns_409(
+    admin_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = await _create_provider(db_session)
+    await _create_key(admin_client, provider.id, name="agent-a")
+
+    async def name_looks_free(*args: object, **kwargs: object) -> bool:
+        return False
+
+    monkeypatch.setattr(key_queries, "key_name_in_use", name_looks_free)
+    response = await admin_client.post("/api/v1/keys", json=_key_payload(provider.id, name="agent-a"))
+    assert response.status_code == 409
+    assert response.json()["error"]["message"] == "A key with this name already exists."
+
+
+async def test_deleting_a_provider_that_got_a_key_meanwhile_returns_409(
+    admin_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = await _create_provider(db_session)
+    await _create_key(admin_client, provider.id)
+
+    async def no_keys_yet(*args: object) -> int:
+        return 0
+
+    monkeypatch.setattr(provider_queries, "count_provider_keys", no_keys_yet)
+    response = await admin_client.delete(f"/api/v1/providers/{provider.id}")
+    assert response.status_code == 409
+    assert response.json()["error"]["message"] == "Provider has local keys and cannot be deleted."

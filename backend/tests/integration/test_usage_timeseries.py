@@ -1,4 +1,4 @@
-"""Integration tests for GET /api/usage/timeseries (T-602, API §3.7)."""
+"""Integration tests for GET /api/v1/usage/timeseries (T-602, API §3.7)."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -20,7 +20,7 @@ def _at(*args: int) -> datetime:
 
 
 async def _get(client: httpx.AsyncClient, **params: str) -> dict[str, Any]:
-    response = await client.get("/api/usage/timeseries", params=params)
+    response = await client.get("/api/v1/usage/timeseries", params=params)
     assert response.status_code == 200, response.text
     body: dict[str, Any] = response.json()
     return body
@@ -215,12 +215,12 @@ async def test_previous_complete_flag_follows_retention(
 async def test_invalid_range_rejected_and_auth_required(
     app: FastAPI, admin_client: httpx.AsyncClient
 ) -> None:
-    response = await admin_client.get("/api/usage/timeseries", params={"range": "1y"})
+    response = await admin_client.get("/api/v1/usage/timeseries", params={"range": "1y"})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as anonymous:
-        response = await anonymous.get("/api/usage/timeseries")
+        response = await anonymous.get("/api/v1/usage/timeseries")
         assert response.status_code == 401
         assert response.json()["error"]["code"] == "unauthorized"

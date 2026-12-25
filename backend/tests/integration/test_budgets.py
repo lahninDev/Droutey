@@ -12,9 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.requests import Request
 
+from droutey.db.models import LocalKey, Provider, UsageCounter, UsagePeriod
 from droutey.deps import get_concurrency_limiter, get_rate_limiter
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import LocalKey, Provider, UsageCounter, UsagePeriod
 from droutey.providers.openai import CHAT_COMPLETIONS, MODELS
 from droutey.proxy.authz import AuthContext, KeyLimits, ProviderLimits
 from droutey.proxy.limits import ConcurrencyLimiter, RateLimiter, check_budgets

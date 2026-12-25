@@ -10,24 +10,19 @@ import fnmatch
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
 from droutey.config import Settings
+from droutey.db.models import KeyStatus, LocalKey, Provider
+from droutey.db.models import ProviderKind as ModelProviderKind
+from droutey.db.queries.auth import AuthRow, KeyRow, ProviderRow, find_auth_row
 from droutey.errors import DrouteyError, ErrorCode
-from droutey.models import (
-    KeyStatus,
-    LocalKey,
-    Provider,
-    RouterSettings,
-)
-from droutey.models import ProviderKind as ModelProviderKind
 from droutey.providers.base import EndpointSpec, ProviderAdapter, ProviderKind
 from droutey.providers.registry import get_adapter
 from droutey.security.crypto import CredentialCipher, CredentialDecryptionError
@@ -102,60 +97,6 @@ class AuthContext:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class KeyRow:
-    """The local-key columns authorization needs (plain values, no ORM identity map; T-902)."""
-
-    id: uuid.UUID
-    provider_id: uuid.UUID
-    name: str
-    status: KeyStatus
-    allowed_models: list[str]
-    rpm_limit: int | None
-    max_concurrency: int | None
-    daily_request_limit: int | None
-    daily_cost_limit: Decimal | None
-    monthly_cost_limit: Decimal | None
-    max_request_seconds: int | None
-    expires_at: datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderRow:
-    """The provider columns authorization and forwarding need. The ciphertext never appears in repr."""
-
-    id: uuid.UUID
-    name: str
-    kind: ModelProviderKind | str
-    base_url: str
-    enabled: bool
-    daily_cost_limit: Decimal | None
-    monthly_cost_limit: Decimal | None
-    credential_ciphertext: str = field(repr=False)
-
-
-_KEY_COLUMNS: Final = tuple(f.name for f in fields(KeyRow))
-_PROVIDER_COLUMNS: Final = tuple(f.name for f in fields(ProviderRow))
-
-
-@dataclass(frozen=True, slots=True)
-class AuthRow:
-    """The single joined row loaded for a local key (key, provider, router switch)."""
-
-    key: KeyRow | LocalKey
-    provider: ProviderRow | Provider
-    proxy_enabled: bool
-    credential: str | None = None
-
-    def __repr__(self) -> str:
-        # Never include key_hash, credential_ciphertext or decrypted credentials.
-        return (
-            f"AuthRow(key_id={self.key.id!r}, key_name={self.key.name!r}, "
-            f"provider_id={self.provider.id!r}, provider_name={self.provider.name!r}, "
-            f"proxy_enabled={self.proxy_enabled!r})"
-        )
-
-
 class AuthRowLike(Protocol):
     """Structural shape accepted by ``authorize`` (``AuthRow`` or a lightweight stand-in)."""
 
@@ -216,36 +157,14 @@ async def load_auth_row(session: AsyncSession, key_hash: str) -> AuthRow | None:
 
     Any database failure fails closed as ``service_unavailable``.
     """
-    keys = LocalKey.__table__.c
-    providers = Provider.__table__.c
-    router = RouterSettings.__table__.c
-    # Core select of plain columns: no ORM entity loading (about 2x cheaper per request, T-902).
-    statement = (
-        select(
-            *(keys[name].label(f"k_{name}") for name in _KEY_COLUMNS),
-            *(providers[name].label(f"p_{name}") for name in _PROVIDER_COLUMNS),
-            router.proxy_enabled,
-        )
-        .select_from(LocalKey.__table__)
-        .join(Provider.__table__, providers.id == keys.provider_id)
-        .join(RouterSettings.__table__, router.id == 1)
-        .where(keys.key_hash == key_hash)
-    )
     try:
-        result = await session.execute(statement)
-        row = result.first()
+        return await find_auth_row(session, key_hash)
     except Exception as exc:
         logger.warning(
             "authorization database lookup failed",
             extra={"error_type": type(exc).__name__},
         )
         raise DrouteyError(ErrorCode.SERVICE_UNAVAILABLE, _SERVICE_UNAVAILABLE_MESSAGE) from None
-    if row is None:
-        return None
-    values = row._mapping
-    key = KeyRow(**{name: values[f"k_{name}"] for name in _KEY_COLUMNS})
-    provider = ProviderRow(**{name: values[f"p_{name}"] for name in _PROVIDER_COLUMNS})
-    return AuthRow(key=key, provider=provider, proxy_enabled=bool(values["proxy_enabled"]))
 
 
 def _provider_kind(provider: ProviderRow | Provider) -> ProviderKind:

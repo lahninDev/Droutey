@@ -1,6 +1,6 @@
 [project]
 name = "droutey"
-version = "1.0.1"
+version = "2.0.0"
 license = "MIT"
 description = "Self-hosted API router and credential manager for AI agents. Route your tokens. Survive the drought."
 requires-python = ">=3.12"
@@ -17,6 +17,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "anyio>=4.6",
     "httpx-aiohttp>=0.1.8",
+    "aiosqlite>=0.20",
 ]
 
 [project.scripts]
@@ -47,11 +48,46 @@ target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "S", "RUF"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "S", "RUF", "TID251"]
 
 [tool.ruff.lint.per-file-ignores]
 # asserts and fake secrets are expected in tests
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "TID251"]
+# SQL is written only here (ADR-035)
+"src/droutey/db/**" = ["TID251"]
+"migrations/**" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# tests/unit/test_db_boundary.py covers what an import check cannot see, such as session.execute().
+"sqlalchemy.select".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.insert".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.update".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.delete".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.text".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.func".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.and_".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.or_".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.not_".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.case".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.cast".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.type_coerce".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.exists".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.literal".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.literal_column".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.column".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.table".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.union".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.union_all".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.values".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.lambda_stmt".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.bindparam".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.desc".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.asc".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.sql".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.dialects".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.future".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.orm.aliased".msg = "SQL belongs in droutey/db/queries (ADR-035)"
+"sqlalchemy.orm.Query".msg = "SQL belongs in droutey/db/queries (ADR-035)"
 
 # --- mypy ---
 [tool.mypy]

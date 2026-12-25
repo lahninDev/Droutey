@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from droutey import clock
-from droutey.models import AuditActor, AuditEvent
+from droutey.db.models import AuditActor, AuditEvent
 
 
 async def record_audit(
